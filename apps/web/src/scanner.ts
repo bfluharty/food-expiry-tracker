@@ -30,12 +30,12 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
       </div>
       <label class="scanner-batch"><input id="scanner-batch-toggle" type="checkbox" ${options.batch ? 'checked' : ''} /> Keep scanning after save</label>
       <video id="barcode-video" autoplay muted playsinline></video>
-      <p id="scanner-status" class="settings-copy" role="status">Starting camera…</p>
+      <p id="scanner-status" class="scanner-status" role="status" hidden></p>
       <div class="scanner-actions">
         <button type="button" class="button secondary" id="scanner-torch" hidden>Torch</button>
       </div>
-      <details class="scanner-fallback">
-        <summary>Manual entry or photo</summary>
+      <details class="scanner-fallback" open>
+        <summary>Enter barcode or choose a photo</summary>
         <label class="field-label" for="barcode-manual">Barcode digits</label>
         <div class="inline-field">
           <input id="barcode-manual" class="text-field" inputmode="numeric" maxlength="14" />
@@ -54,6 +54,10 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
   const manualSubmit = dialog.querySelector<HTMLButtonElement>('#barcode-manual-submit')!;
   const photoInput = dialog.querySelector<HTMLInputElement>('#barcode-photo')!;
   const torchButton = dialog.querySelector<HTMLButtonElement>('#scanner-torch')!;
+  const setStatus = (message: string) => {
+    status.textContent = message;
+    status.hidden = false;
+  };
 
   let stream: MediaStream | undefined;
   let stopped = false;
@@ -89,7 +93,7 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
   };
 
   const rejectInvalid = () => {
-    status.textContent = 'That barcode is invalid. Check the digits and try again.';
+    setStatus('That barcode is invalid. Check the digits and try again.');
   };
 
   manualSubmit.addEventListener('click', async () => {
@@ -112,7 +116,7 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
   photoInput.addEventListener('change', async () => {
     const file = photoInput.files?.[0];
     if (!file) return;
-    status.textContent = 'Decoding photo…';
+    setStatus('Decoding photo…');
     const url = URL.createObjectURL(file);
     try {
       const { BrowserMultiFormatReader } = await import('@zxing/browser');
@@ -129,7 +133,7 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
       if (!barcode) rejectInvalid();
       else await acceptBarcode(barcode);
     } catch {
-      status.textContent = 'Could not read a barcode from that photo.';
+      setStatus('Could not read a barcode from that photo.');
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -144,7 +148,7 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
     video.srcObject = stream;
     await video.play();
   } catch {
-    status.textContent = 'Camera permission was denied or no camera is available. Use the manual or photo fallback.';
+    setStatus('Camera permission was denied or no camera is available. Use the manual or photo fallback.');
     stream?.getTracks().forEach((track) => track.stop());
     return;
   }
@@ -166,7 +170,6 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
   }).BarcodeDetector;
 
   if (detectorConstructor) {
-    status.textContent = 'Point the camera at a barcode.';
     const detector = new detectorConstructor({
       formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
     });
@@ -188,7 +191,6 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
     nativeFrame = requestAnimationFrame(detectFrame);
   } else {
     try {
-      status.textContent = 'Starting fallback scanner…';
       const { BrowserMultiFormatReader } = await import('@zxing/browser');
       const { BarcodeFormat } = await import('@zxing/library');
       const reader = new BrowserMultiFormatReader();
@@ -202,9 +204,8 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
         if (stopped) return;
         if (result) await acceptBarcode(result.getText());
       });
-      status.textContent = 'Point the camera at a barcode.';
     } catch {
-      status.textContent = 'Fallback scanner is unavailable. Use the manual or photo option.';
+      setStatus('Fallback scanner is unavailable. Use the manual or photo option.');
     }
   }
 

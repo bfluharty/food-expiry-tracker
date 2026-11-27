@@ -34,17 +34,15 @@ export function nutritionCardHtml(items: FoodItem[]): string {
     <section class="card nutrition-card">
       <div class="section-title">
         <div><p class="eyebrow">PANTRY NUTRITION</p><h2>Inventory macros</h2></div>
-        <span class="section-icon">◎</span>
       </div>
       <div class="nutrition-macro-grid">
         <div><strong>${formatNutrientValue('protein', protein)} g</strong><span>Protein</span></div>
         <div><strong>${formatNutrientValue('totalCarbs', carbs)} g</strong><span>Carbohydrates</span></div>
         <div><strong>${formatNutrientValue('totalFat', fat)} g</strong><span>Fat</span></div>
       </div>
-      <p class="nutrition-coverage">Based on ${result.covered} of ${result.eligible} items</p>
       ${nonzero.length ? `<details class="all-nutrients"><summary>All nutrients</summary><div class="nutrient-list">${nonzero.map(({ entry, value }) =>
         `<div><span>${escapeNutrition(entry.label)}</span><strong>${formatNutrientValue(entry.key, value!)} ${entry.unit}</strong></div>`
-      ).join('')}</div></details>` : '<p class="empty-note">No nutrition values are complete yet.</p>'}
+      ).join('')}</div></details>` : ''}
     </section>`;
 }
 
