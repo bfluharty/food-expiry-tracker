@@ -15,6 +15,7 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Synchronize changes across devices through one shared DynamoDB dataset.
 - Detect same-name/category/expiration duplicates and offer quantity merging.
 - Scan EAN-13, EAN-8, UPC-A, and UPC-E barcodes with camera, photo, or manual fallback.
+- Scan nutrition label photos with in-browser OCR and prefill registered nutrient values for review.
 - Resolve barcode nutrition through USDA FoodData Central and Open Food Facts.
 - Store per-serving nutrition on pantry items and report macro/micronutrient inventory totals.
 - Edit nutrition manually, track incomplete/pending items, and reuse corrected products across devices.
@@ -78,6 +79,7 @@ apps/web/
   src/repository.ts    IndexedDB v3 schema, CRUD, products cache, and migration
   src/resolver.ts      Existing-item/cache/Lambda barcode resolution
   src/scanner.ts       Lazy native/ZXing camera, photo, and manual scanner
+  src/nutrition-ocr.ts Lazy Tesseract.js OCR and nutrition-label value parsing
   src/nutrition-ui.ts  Nutrition cards, detail labels, and editor UI
   src/styles.css       Application styles
   public/              Manifest and install icon
@@ -165,6 +167,8 @@ Scanner behavior:
 - Camera tracking, torch controls, manual digits, and photo decoding are available.
 - A barcode is accepted only after two identical, check-digit-valid reads within one second.
 - Offline scans may save `barcode` with `nutritionPending: true`; pending items retry lookup when online, on focus, or on visibility changes.
+- Nutrition-label photos are OCR-processed in the browser by Tesseract.js and mapped to the nutrient registry. The extracted serving details and values open in the editable nutrition form; review them before saving because OCR can misread labels.
+- The OCR engine and English language data load on first use. The image is processed locally and is not sent to AWS; first-time OCR setup requires downloading the OCR assets.
 
 Production service-worker behavior:
 
@@ -450,6 +454,7 @@ Vitest currently covers:
 - ISO date validation and date math
 - Slack digest grouping, empty states, and payload splitting
 - Barcode check digits, canonicalization, GTIN variants, and leading-zero matching
+- Nutrition-label OCR parsing, registry coverage, serving-size extraction, and unit conversion
 - Nutrient registry values, nutrition totals, coverage, and display rounding
 - USDA/OFF nutrition normalizers and source candidate selection
 - Nutrition and sync validation, unknown nutrient rejection, and 4 KB size limits

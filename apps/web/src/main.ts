@@ -22,6 +22,7 @@ import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.
 import { openBarcodeScanner } from './scanner.js';
 import { resolveBarcode, resolvePendingNutrition } from './resolver.js';
 import { nutritionCardHtml, nutritionDetailHtml, nutritionEditorHtml, nutritionIndicator } from './nutrition-ui.js';
+import { recognizeNutritionLabel } from './nutrition-ocr.js';
 import './styles.css';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -348,7 +349,7 @@ function showItemDialog(id?: string): void {
   dialog.innerHTML = `
     <form id="item-form" class="item-form">
       <div class="dialog-heading"><div><p class="eyebrow">${item ? 'UPDATE YOUR PANTRY' : 'ADD TO YOUR PANTRY'}</p><h2>${item ? 'Edit food' : 'Add food'}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
-      ${item?.category === 'Medicine' ? '' : `<button type="button" class="button secondary" id="scan-barcode-button" data-action="scan-barcode">${item ? 'Scan / change barcode' : 'Scan barcode'}</button>`}
+      ${item?.category === 'Medicine' ? '' : `<div class="scan-options"><button type="button" class="button secondary" id="scan-barcode-button" data-action="scan-barcode">${item ? 'Scan / change barcode' : 'Scan barcode'}</button><button type="button" class="button secondary" id="scan-nutrition-label">Scan nutrition label</button><input id="nutrition-label-photo" class="sr-only" type="file" accept="image/*" capture="environment" tabindex="-1" /></div><p id="nutrition-label-status" class="nutrition-ocr-status" role="status" hidden></p>`}
       <label class="field-label" for="item-name">Food name</label><input id="item-name" name="name" class="text-field" required maxlength="120" placeholder="e.g. Whole milk" value="${escapeHtml(item?.name ?? draft?.name ?? '')}" />
       <div class="form-pair"><div><label class="field-label" for="item-category">Category</label><select id="item-category" name="category" class="text-field" required><option value="" disabled ${!FOOD_CATEGORIES.some((category) => category === selectedCategory) ? 'selected' : ''}>Choose a category</option>${FOOD_CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${selectedCategory === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select></div><div><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? draft?.expirationDate ?? '')}" /></div></div>
       <div class="form-pair"><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div>${selectedCategory === 'Medicine' ? '<div></div>' : `<div id="nutrition-servings-field"><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Scan or add nutrition first" /></div>`}</div>
@@ -363,6 +364,70 @@ function showItemDialog(id?: string): void {
   const servingsField = dialog.querySelector<HTMLElement>('#nutrition-servings-field');
   const nutritionEditButton = dialog.querySelector<HTMLButtonElement>('#nutrition-edit-button');
   const servingsInput = dialog.querySelector<HTMLInputElement>('#item-servings');
+  const labelButton = dialog.querySelector<HTMLButtonElement>('#scan-nutrition-label');
+  const labelPhoto = dialog.querySelector<HTMLInputElement>('#nutrition-label-photo');
+  const labelStatus = dialog.querySelector<HTMLElement>('#nutrition-label-status');
+  labelButton?.addEventListener('click', () => labelPhoto?.click());
+  labelPhoto?.addEventListener('change', async () => {
+    const image = labelPhoto.files?.[0];
+    if (!image || !labelButton || !labelStatus) return;
+    const itemForm = dialog.querySelector<HTMLFormElement>('#item-form');
+    labelButton.disabled = true;
+    labelButton.textContent = 'Reading label…';
+    labelStatus.hidden = false;
+    labelStatus.textContent = 'Loading OCR engine…';
+    try {
+      const result = await recognizeNutritionLabel(image, (progress) => {
+        labelStatus.textContent = `Reading nutrition label… ${Math.round(progress * 100)}%`;
+      });
+      if (itemForm && !state.editingId) pendingItemDraft = captureItemDraft(itemForm);
+      const currentServings = pendingItemDraft?.servingsPerContainer
+        ? Number(pendingItemDraft.servingsPerContainer)
+        : undefined;
+      const existingServings = state.editingId
+        ? state.items.find((candidate) => candidate.id === state.editingId)?.nutrition?.servingsPerContainer
+        : undefined;
+      const servingsPerContainer = result.nutrition.servingsPerContainer ?? currentServings ?? existingServings;
+      const nutritionDraft: NutritionData = {
+        ...result.nutrition,
+        ...(servingsPerContainer ? {
+          servingsPerContainer,
+          servingsBasis: result.nutrition.servingsPerContainer
+            ? 'label'
+            : currentServings
+              ? 'user'
+              : 'label'
+        } : {})
+      };
+      if (pendingItemDraft && servingsPerContainer) {
+        pendingItemDraft.servingsPerContainer = String(servingsPerContainer);
+      }
+      scannedNutrition = nutritionDraft;
+      scannedServingsBasis = nutritionDraft.servingsBasis ?? 'label';
+      scannedNutritionPending = false;
+      const servingsMessage = [
+        result.servingSizeFound ? '' : ' Serving size was not detected; enter it before saving.',
+        nutritionDraft.servingsPerContainer ? '' : ' Servings per container was not detected; enter it on the food form to calculate package totals.'
+      ].filter(Boolean).join('');
+      showNutritionEditor(
+        state.editingId,
+        nutritionDraft,
+        `Detected ${result.extracted.length} nutrient values. Review and correct the OCR results.${servingsMessage}`
+      );
+      if (!result.servingSizeFound) {
+        const amount = document.querySelector<HTMLInputElement>('#nutrition-serving-amount');
+        if (amount) amount.value = '';
+      }
+    } catch (error) {
+      labelStatus.textContent = error instanceof Error
+        ? error.message
+        : 'Could not read the nutrition label. Try another photo.';
+    } finally {
+      labelButton.disabled = false;
+      labelButton.textContent = 'Scan nutrition label';
+      labelPhoto.value = '';
+    }
+  });
   categorySelect?.addEventListener('change', () => {
     const isMedicine = categorySelect.value === 'Medicine';
     if (scanButton) scanButton.hidden = isMedicine;
@@ -418,12 +483,24 @@ function showNutritionDetailDialog(id: string): void {
   dialog.showModal();
 }
 
-function showNutritionEditor(id?: string): void {
+function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string): void {
   const item = id ? state.items.find((candidate) => candidate.id === id) : undefined;
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
-  dialog.innerHTML = nutritionEditorHtml(item, scannedNutrition);
+  dialog.innerHTML = nutritionEditorHtml(item, draft ?? scannedNutrition, notice);
   dialog.showModal();
+}
+
+function captureItemDraft(form: HTMLFormElement): NonNullable<typeof pendingItemDraft> {
+  const value = (selector: string) => form.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value ?? '';
+  return {
+    name: value('#item-name'),
+    category: value('#item-category'),
+    expirationDate: value('#item-expiration'),
+    quantity: value('#item-quantity'),
+    notifyWindow: value('#item-notify'),
+    servingsPerContainer: value('#item-servings')
+  };
 }
 
 function formInput(form: HTMLFormElement): FoodItemInput {
@@ -702,15 +779,7 @@ app.addEventListener('click', async (event) => {
     } else if (action === 'edit-nutrition') {
       const itemForm = button.closest<HTMLFormElement>('#item-form');
       if (itemForm && !state.editingId) {
-        const value = (selector: string) => itemForm.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value ?? '';
-        pendingItemDraft = {
-          name: value('#item-name'),
-          category: value('#item-category'),
-          expirationDate: value('#item-expiration'),
-          quantity: value('#item-quantity'),
-          notifyWindow: value('#item-notify'),
-          servingsPerContainer: value('#item-servings')
-        };
+        pendingItemDraft = captureItemDraft(itemForm);
       }
       showNutritionEditor(id ?? state.editingId);
       const servingsEditor = document.querySelector<HTMLInputElement>('#nutrition-servings');
@@ -904,6 +973,9 @@ app.addEventListener('submit', async (event) => {
       } else {
         scannedNutrition = nutrition;
         scannedServingsBasis = 'user';
+        if (pendingItemDraft) {
+          pendingItemDraft.servingsPerContainer = servings?.toString() ?? '';
+        }
         showItemDialog();
         pendingItemDraft = undefined;
       }

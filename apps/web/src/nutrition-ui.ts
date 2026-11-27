@@ -77,13 +77,14 @@ export function nutritionDetailHtml(item: FoodItem): string {
     </section>`;
 }
 
-export function nutritionEditorHtml(item?: FoodItem, draft?: NutritionData): string {
+export function nutritionEditorHtml(item?: FoodItem, draft?: NutritionData, notice?: string): string {
   const nutrition = draft ?? item?.nutrition;
   const groups = ['macro', 'vitamin', 'mineral', 'other'] as const;
   const title = item ? 'Edit nutrition' : 'Add nutrition';
   return `
     <form id="nutrition-form" class="nutrition-editor">
       <div class="dialog-heading"><div><p class="eyebrow">PER-SERVING VALUES</p><h2>${title}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
+      ${notice ? `<p class="nutrition-ocr-note">${escapeNutrition(notice)}</p>` : ''}
       <div class="form-pair">
         <div><label class="field-label" for="nutrition-serving-amount">Serving amount</label><input id="nutrition-serving-amount" class="text-field" type="number" min="0.01" step="0.01" value="${nutrition?.serving.amount ?? ''}" /></div>
         <div><label class="field-label" for="nutrition-serving-unit">Serving unit</label><select id="nutrition-serving-unit" class="text-field"><option value="g" ${nutrition?.serving.unit === 'g' ? 'selected' : ''}>grams</option><option value="ml" ${nutrition?.serving.unit === 'ml' ? 'selected' : ''}>milliliters</option><option value="other" ${nutrition?.serving.unit === 'other' ? 'selected' : ''}>other</option></select></div>

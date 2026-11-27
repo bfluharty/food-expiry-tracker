@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@food-expiry/core": "*",
-    "@zxing/browser": "^0.1.5"
+    "@zxing/browser": "^0.1.5",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "vite": "^6.2.3"

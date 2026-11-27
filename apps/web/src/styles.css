@@ -174,6 +174,10 @@ dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(
 dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .item-form { padding: 23px 25px 20px; }
 .nutrition-editor { padding: 23px 25px 20px; }
+.scan-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.nutrition-ocr-status, .nutrition-ocr-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.nutrition-ocr-status { margin: 8px 0; }
+.nutrition-ocr-note { padding: 10px 12px; margin: -4px 0 14px; border-radius: 8px; background: #f2f6ef; }
 .scanner-panel { padding: 20px 22px 24px; }
 .scanner-status { margin: 8px 0; color: var(--muted); font-size: 12px; }
 .scanner-actions { display: flex; justify-content: flex-end; min-height: 0; }
