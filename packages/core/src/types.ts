@@ -11,6 +11,9 @@ export interface FoodItemInput {
   notifyWindow?: number;
   createdAt?: string;
   updatedAt?: string;
+  barcode?: string;
+  nutrition?: NutritionData;
+  nutritionPending?: boolean;
 }
 
 export type NutrientKey =
@@ -46,7 +49,7 @@ export interface ProductCacheRecord {
   lastUsedAt: string;
 }
 
-export interface FoodItem extends Required<Omit<FoodItemInput, 'notifyWindow'>> {
+export interface FoodItem extends Required<Omit<FoodItemInput, 'notifyWindow' | 'barcode' | 'nutrition' | 'nutritionPending'>> {
   notifyWindow?: number;
   deletedAt?: string;
   serverUpdatedAt?: string;

@@ -20,7 +20,10 @@ export function newItem(
     quantity: input.quantity,
     ...(input.notifyWindow ? { notifyWindow: input.notifyWindow } : {}),
     createdAt: input.createdAt ?? now,
-    updatedAt: input.updatedAt ?? now
+    updatedAt: input.updatedAt ?? now,
+    ...(input.barcode ? { barcode: input.barcode } : {}),
+    ...(input.nutrition ? { nutrition: input.nutrition } : {}),
+    ...(typeof input.nutritionPending === 'boolean' ? { nutritionPending: input.nutritionPending } : {})
   };
 }
 

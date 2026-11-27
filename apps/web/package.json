@@ -9,7 +9,8 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "@food-expiry/core": "*"
+    "@food-expiry/core": "*",
+    "@zxing/browser": "^0.1.5"
   },
   "devDependencies": {
     "vite": "^6.2.3"

@@ -7,11 +7,16 @@ import {
   isValidIsoDate,
   syncRequestError,
   validateCsv,
+  totalsFor,
   type FoodItem,
   type FoodItemInput,
-  type SyncResponse
+  type SyncResponse,
+  type NutritionData,
+  type FoodCategory
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
+import { openBarcodeScanner } from './scanner.js';
+import { resolveBarcode, resolvePendingNutrition } from './resolver.js';
 import './styles.css';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -20,10 +25,15 @@ const csvInput = document.querySelector<HTMLInputElement>('#csv-input');
 if (!csvInput) throw new Error('Pantry CSV import control was not found.');
 
 const repository = new IndexedDbItemRepository();
+let scannedBarcode: string | undefined;
+let scannedNutrition: NutritionData | undefined;
+let scannedServingsBasis: NutritionData['servingsBasis'];
+let scannedNutritionPending = false;
 const settingKeys = {
   window: 'food-expiry.window-days',
   endpoint: 'food-expiry.sync-endpoint',
   secret: 'food-expiry.sync-secret',
+  lookupEndpoint: 'food-expiry.lookup-endpoint',
   lastSync: 'food-expiry.last-sync'
 };
 const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'settings' };
@@ -282,19 +292,58 @@ function renderFoodList(items: FoodItem[], compact: boolean, table = false): str
 function showItemDialog(id?: string): void {
   state.editingId = id;
   const item = id ? state.items.find((candidate) => candidate.id === id) : undefined;
+  scannedBarcode = item?.barcode;
+  scannedNutrition = item?.nutrition;
+  scannedServingsBasis = item?.nutrition?.servingsBasis;
+  scannedNutritionPending = item?.nutritionPending ?? false;
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   dialog.innerHTML = `
     <form id="item-form" class="item-form">
       <div class="dialog-heading"><div><p class="eyebrow">${item ? 'UPDATE YOUR PANTRY' : 'ADD TO YOUR PANTRY'}</p><h2>${item ? 'Edit food' : 'Add food'}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
+      ${item?.category === 'Medicine' ? '' : `<button type="button" class="button secondary" id="scan-barcode-button" data-action="scan-barcode">${item ? 'Scan / change barcode' : 'Scan barcode'}</button>`}
       <label class="field-label" for="item-name">Food name</label><input id="item-name" name="name" class="text-field" required maxlength="120" placeholder="e.g. Whole milk" value="${escapeHtml(item?.name ?? '')}" />
       <div class="form-pair"><div><label class="field-label" for="item-category">Category</label><select id="item-category" name="category" class="text-field" required><option value="" disabled ${!FOOD_CATEGORIES.some((category) => category === item?.category) ? 'selected' : ''}>Choose a category</option>${FOOD_CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${item?.category === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select></div><div><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? '')}" /></div></div>
-      <div class="form-pair"><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? 1}" /></div><div><label class="field-label" for="item-calories">Calories per item</label><input id="item-calories" class="text-field" type="number" name="calories" min="0" step="1" required value="${item?.calories ?? 0}" /></div></div>
+      <div class="form-pair"><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? 1}" /></div><div><label class="field-label" for="item-calories">Calories per item</label><input id="item-calories" class="text-field" type="number" name="calories" min="0" step="1" required ${scannedNutrition ? 'readonly' : ''} value="${item?.calories ?? 0}" /></div></div>
+      ${scannedNutrition ? `<div id="nutrition-servings-field"><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" value="${scannedNutrition.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" /></div><a href="#" class="text-link" data-action="edit-nutrition">Edit nutrition</a>` : ''}
       <label class="field-label" for="item-notify">Alert window <span class="muted">(optional override)</span></label><div class="inline-field"><input id="item-notify" class="text-field" name="notifyWindow" type="number" min="1" step="1" value="${item?.notifyWindow ?? ''}" placeholder="${alertWindow()}" /><span>days before expiration</span></div>
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : 'Add to pantry'}</button></div>
     </form>`;
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>('#item-name')?.focus();
+  const categorySelect = dialog.querySelector<HTMLSelectElement>('#item-category');
+  const scanButton = dialog.querySelector<HTMLButtonElement>('#scan-barcode-button');
+  categorySelect?.addEventListener('change', () => {
+    if (scanButton) scanButton.hidden = categorySelect.value === 'Medicine';
+  });
+  const servingsInput = dialog.querySelector<HTMLInputElement>('#item-servings');
+  servingsInput?.addEventListener('input', () => {
+    if (!scannedNutrition) return;
+    const servings = Number(servingsInput.value);
+    if (!Number.isFinite(servings) || servings <= 0) return;
+    scannedNutrition = {
+      ...scannedNutrition,
+      servingsPerContainer: servings,
+      servingsBasis: 'user'
+    };
+    const name = dialog.querySelector<HTMLInputElement>('#item-name')?.value ?? '';
+    const category = (categorySelect?.value as FoodCategory) || 'Misc';
+    const preview = totalsFor({
+      id: 'nutrition-preview',
+      name,
+      category: category || 'Misc',
+      expirationDate: '2000-01-01',
+      calories: 0,
+      quantity: 1,
+      createdAt: '',
+      updatedAt: '',
+      nutrition: scannedNutrition
+    });
+    const caloriesInput = dialog.querySelector<HTMLInputElement>('#item-calories');
+    if (preview?.calories !== undefined && caloriesInput) {
+      caloriesInput.value = String(Math.round(preview.calories));
+    }
+  });
 }
 
 function showDeleteConfirmation(id: string): void {
@@ -330,6 +379,10 @@ function showUsedConfirmation(id: string): void {
   dialog.querySelector<HTMLButtonElement>('[data-action="cancel-used"]')?.focus();
 }
 
+function scannedNutritionTemplate(): string {
+  return `<div id="nutrition-servings-field"><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" value="${scannedNutrition?.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" /></div><a href="#" class="text-link" data-action="edit-nutrition">Edit nutrition</a>`;
+}
+
 function formInput(form: HTMLFormElement): FoodItemInput {
   const data = new FormData(form);
   const name = String(data.get('name') ?? '').trim();
@@ -350,13 +403,44 @@ function formInput(form: HTMLFormElement): FoodItemInput {
   if (notifyWindow !== undefined && (!Number.isInteger(notifyWindow) || notifyWindow < 1)) {
     throw new Error('Alert window must be a positive whole number.');
   }
+  let finalCalories = calories;
+  let finalNutrition = scannedNutrition;
+  const servingsValue = String(data.get('servingsPerContainer') ?? '').trim();
+  if (finalNutrition) {
+    const servings = servingsValue ? Number(servingsValue) : undefined;
+    if (servings !== undefined && (!Number.isFinite(servings) || servings <= 0 || servings > 1000)) {
+      throw new Error('Servings per container must be greater than zero.');
+    }
+    finalNutrition = {
+      ...finalNutrition,
+      ...(servings ? {
+        servingsPerContainer: servings,
+        servingsBasis: 'user'
+      } : { servingsPerContainer: undefined })
+    };
+    const preview = totalsFor({
+      id: 'nutrition-preview',
+      name,
+      category: validCategory,
+      expirationDate,
+      calories: 0,
+      quantity,
+      createdAt: '',
+      updatedAt: '',
+      nutrition: finalNutrition
+    });
+    if (preview?.calories !== undefined) finalCalories = Math.round(preview.calories);
+  }
   return {
     name,
     category: validCategory,
     expirationDate,
     quantity,
-    calories,
-    ...(notifyWindow ? { notifyWindow } : {})
+    calories: finalCalories,
+    ...(notifyWindow ? { notifyWindow } : {}),
+    ...(scannedBarcode ? { barcode: scannedBarcode } : {}),
+    ...(finalNutrition ? { nutrition: finalNutrition } : {}),
+    ...(scannedNutritionPending ? { nutritionPending: true } : {})
   };
 }
 
@@ -503,6 +587,84 @@ app.addEventListener('click', async (event) => {
     else if (action === 'add') {
       showItemDialog();
       return;
+    } else if (action === 'scan-barcode') {
+      await openBarcodeScanner({
+        batch: false,
+        onBarcode: async (barcode) => {
+          const resolution = await resolveBarcode(
+            barcode,
+            repository,
+            localStorage.getItem(settingKeys.lookupEndpoint),
+            localStorage.getItem(settingKeys.secret)
+          );
+          scannedBarcode = barcode;
+          if (resolution.status === 'found' && resolution.nutrition) {
+            scannedNutrition = resolution.nutrition;
+            scannedServingsBasis = resolution.nutrition.servingsBasis;
+            scannedNutritionPending = false;
+            const existing = state.editingId
+              ? state.items.find((item) => item.id === state.editingId)
+              : undefined;
+            if (existing) {
+              const preview = totalsFor({ ...existing, nutrition: resolution.nutrition });
+              const calories = preview?.calories !== undefined ? Math.round(preview.calories) : existing.calories;
+              if (!window.confirm('Replace calories with the scanned total, and use the scanned name and nutrition?')) {
+                return;
+              }
+              if (resolution.categoryHint && resolution.categoryHint !== existing.category
+                && window.confirm(`Change category from ${existing.category} to ${resolution.categoryHint}?`)) {
+                const category = document.querySelector<HTMLSelectElement>('#item-category');
+                if (category) category.value = resolution.categoryHint;
+              }
+              const name = document.querySelector<HTMLInputElement>('#item-name');
+              if (name) name.value = resolution.name ?? existing.name;
+              const caloriesInput = document.querySelector<HTMLInputElement>('#item-calories');
+              if (caloriesInput) {
+                caloriesInput.value = String(calories);
+                caloriesInput.readOnly = true;
+              }
+            } else {
+              const name = document.querySelector<HTMLInputElement>('#item-name');
+              if (name && resolution.name) name.value = resolution.name;
+              const category = document.querySelector<HTMLSelectElement>('#item-category');
+              if (category && resolution.categoryHint) category.value = resolution.categoryHint;
+              const caloriesInput = document.querySelector<HTMLInputElement>('#item-calories');
+              if (resolution.nutrition.servingsPerContainer) {
+                const preview = totalsFor({
+                  id: 'nutrition-preview',
+                  name: resolution.name ?? '',
+                  category: resolution.categoryHint ?? 'Misc',
+                  expirationDate: '2000-01-01',
+                  calories: 0,
+                  quantity: 1,
+                  createdAt: '',
+                  updatedAt: '',
+                  nutrition: resolution.nutrition
+                });
+                if (caloriesInput && preview?.calories !== undefined) {
+                  caloriesInput.value = String(Math.round(preview.calories));
+                  caloriesInput.readOnly = true;
+                }
+              }
+            }
+            const servings = document.querySelector<HTMLInputElement>('#item-servings');
+            if (servings) servings.value = resolution.nutrition.servingsPerContainer?.toString() ?? '';
+            else {
+              const caloriesField = document.querySelector<HTMLInputElement>('#item-calories')?.parentElement;
+              caloriesField?.insertAdjacentHTML('beforebegin', scannedNutritionTemplate());
+            }
+          } else if (resolution.status === 'not_found') {
+            scannedNutrition = undefined;
+            scannedNutritionPending = false;
+            state.notice = 'Barcode saved. No nutrition record was found; use Edit nutrition if needed.';
+          } else {
+            scannedNutrition = undefined;
+            scannedNutritionPending = true;
+            state.notice = 'Barcode saved with pending nutrition. It will resolve when you are online.';
+          }
+        }
+      });
+      return;
     } else if (action === 'edit' && id) {
       showItemDialog(id);
       return;
@@ -631,6 +793,32 @@ app.addEventListener('submit', async (event) => {
   try {
     clearError();
     const input = formInput(event.target);
+    if (input.barcode) {
+      const barcodeDuplicate = await repository.findByBarcodeAndExpiration(
+        input.barcode,
+        input.expirationDate
+      );
+      if (barcodeDuplicate && barcodeDuplicate.id !== state.editingId) {
+        const merge = window.confirm(
+          `This barcode matches ${barcodeDuplicate.name} with the same expiration date. Merge quantities?`
+        );
+        if (merge) {
+          await repository.update(barcodeDuplicate.id, {
+            ...barcodeDuplicate,
+            quantity: barcodeDuplicate.quantity + input.quantity,
+            ...(input.nutrition ? { nutrition: input.nutrition } : {}),
+            barcode: input.barcode
+          });
+          if (state.editingId) await repository.delete(state.editingId);
+          scheduleSync();
+          document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+          state.editingId = undefined;
+          state.notice = 'The matching barcode quantities were merged.';
+          await reload();
+          return;
+        }
+      }
+    }
     if (state.editingId) await repository.update(state.editingId, input);
     else await repository.create(input);
     scheduleSync();
@@ -718,6 +906,16 @@ let syncTimer: number | undefined;
 async function syncWhenConfigured(): Promise<void> {
   if (!navigator.onLine || !localStorage.getItem(settingKeys.endpoint) || !localStorage.getItem(settingKeys.secret)) return;
   try {
+    const resolvedPending = await resolvePendingNutrition(
+      await repository.list(true),
+      repository,
+      localStorage.getItem(settingKeys.lookupEndpoint),
+      localStorage.getItem(settingKeys.secret)
+    );
+    if (resolvedPending > 0) {
+      await reload();
+      scheduleSync();
+    }
     await syncNow();
   } catch (error) {
     state.syncing = false;
