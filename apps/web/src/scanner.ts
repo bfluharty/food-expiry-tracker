@@ -58,6 +58,25 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
     status.textContent = message;
     status.hidden = false;
   };
+  const orientation = screen.orientation as ScreenOrientation & {
+    lock?: (orientation: 'portrait') => Promise<void>;
+  };
+  let orientationLocked = false;
+  const releaseOrientationLock = () => {
+    if (!orientationLocked) return;
+    orientation.unlock();
+    orientationLocked = false;
+  };
+  if (orientation.lock) {
+    void orientation.lock('portrait').then(() => {
+      if (dialog?.open) orientationLocked = true;
+      else orientation.unlock();
+    }).catch(() => {
+      setStatus('Orientation lock is unavailable here. You can still scan normally.');
+    });
+  } else {
+    setStatus('Orientation lock is unavailable here. You can still scan normally.');
+  }
 
   let stream: MediaStream | undefined;
   let stopped = false;
@@ -145,6 +164,10 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
       audio: false
     });
     if (!stream) throw new Error('Camera unavailable');
+    if (stopped) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     video.srcObject = stream;
     await video.play();
   } catch {
@@ -215,5 +238,6 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
   }
   dialog.addEventListener('close', () => {
     document.removeEventListener('visibilitychange', closeWhenHidden);
+    releaseOrientationLock();
   }, { once: true });
 }

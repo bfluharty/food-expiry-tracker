@@ -300,7 +300,7 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
 }
 
 function statCard(title: string, value: number, tone: string, action: string, detail = ''): string {
-  return `<button type="button" class="stat-card ${tone}" data-action="${action}" aria-label="View ${title.toLowerCase()} items"><span class="stat-top"><span>${title}</span><span class="stat-spark" aria-hidden="true">↗</span></span><strong>${value}${detail ? ` <span class="stat-value-detail">${detail}</span>` : ''}</strong></button>`;
+  return `<button type="button" class="stat-card ${tone}" data-action="${action}" aria-label="View ${title.toLowerCase()} items"><span class="stat-top"><span>${title}</span><span class="stat-spark" aria-hidden="true">↗</span></span><strong>${value}</strong><small class="stat-detail">${detail || '&nbsp;'}</small></button>`;
 }
 
 function bucketRow(label: string, count: number, tone: string): string {

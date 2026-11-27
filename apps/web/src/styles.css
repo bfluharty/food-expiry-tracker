@@ -95,8 +95,7 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .stat-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; opacity: .8; }
 .stat-spark { font-size: 16px; opacity: .55; }
 .stat-card > strong { display: block; font: 700 31px Manrope, sans-serif; margin: 9px 0 2px; letter-spacing: -1px; }
-.stat-value-detail { font-size: .42em; letter-spacing: 0; vertical-align: .12em; white-space: nowrap; }
-.stat-card > small { font-size: 10px; opacity: .75; }
+.stat-detail { display: block; min-height: 1.4em; font-size: 10px; line-height: 1.4; opacity: .75; }
 .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .card { background: #fff; border: 1px solid #ebece6; border-radius: 13px; }
 .category-card, .expiry-card { padding: 20px 21px; }
@@ -209,7 +208,7 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
   .stat-card { min-height: 107px; padding: 13px 11px; }
   .stat-top { font-size: 9px; }
   .stat-card > strong { font-size: 27px; }
-  .stat-card > small { font-size: 9px; }
+  .stat-detail { font-size: 9px; }
   .category-card, .expiry-card, .next-card { padding: 16px; }
   .filters { gap: 7px; }
   .search-box { flex-basis: 100%; }
@@ -238,7 +237,7 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
   .sync-pill { font-size: 10px; }
   .stat-card { padding: 11px 8px; }
   .stat-top { font-size: 8px; }
-  .stat-card > small { font-size: 8px; }
+  .stat-detail { font-size: 8px; }
   .food-info strong { font-size: 11px; }
   .food-info small { font-size: 9px; }
   .mini-button { width: 22px; }
