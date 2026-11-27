@@ -14,6 +14,10 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Request persistent browser storage and show an update prompt when a new service-worker version is ready.
 - Synchronize changes across devices through one shared DynamoDB dataset.
 - Detect same-name/category/expiration duplicates and offer quantity merging.
+- Scan EAN-13, EAN-8, UPC-A, and UPC-E barcodes with camera, photo, or manual fallback.
+- Resolve barcode nutrition through USDA FoodData Central and Open Food Facts.
+- Store per-serving nutrition on pantry items and report macro/micronutrient inventory totals.
+- Edit nutrition manually, track incomplete/pending items, and reuse corrected products across devices.
 - Post an 08:00 America/New_York Slack digest of items in their effective notification window.
 - Keep the legacy unauthenticated CSV upload Function URL as an alternative server-side write path.
 
@@ -23,7 +27,14 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 PWA / browser
   - IndexedDB is the source of truth while offline
   - local state changes are marked syncPending
-  - Settings stores sync endpoint, shared secret, and cursor in localStorage
+  - Settings stores sync/lookup endpoints, shared secret, and sync cursor in localStorage
+  - Barcode resolution uses existing items, a local products cache, then the Lookup Lambda
+        |
+        | POST /lookup, x-api-key header
+        v
+Lookup Lambda
+  - queries USDA FoodData Central and Open Food Facts in parallel
+  - returns one normalized NutritionData candidate
         |
         | POST /sync, x-api-key header
         v
@@ -50,6 +61,12 @@ packages/core/src/
   types.ts             Food item, repository, CSV, sync, and response types
   items.ts             Stable-ID creation and natural-key rules
   dates.ts             ISO date and America/New_York date helpers
+  barcode.ts           GS1 check digits, canonicalization, and GTIN variants
+  nutrients.ts         Ordered nutrient registry and source nutrient maps
+  nutrition.ts         Whole-item totals, nutrition state, coverage, and pantry totals
+  category-map.ts      Source category text to app-category mapping
+  nutrition-normalize.ts USDA and Open Food Facts response normalizers
+  nutrition-validation.ts Nutrition object validation
   csv.ts               CSV parsing, validation, and export
   summary.ts           Expiration buckets and active-item summaries
   notification.ts      Effective per-item notification-window filter
@@ -58,7 +75,10 @@ packages/core/src/
 
 apps/web/
   src/main.ts          PWA UI, interactions, local state, and sync orchestration
-  src/repository.ts    IndexedDB schema, CRUD, tombstones, and IndexedDB migration
+  src/repository.ts    IndexedDB v3 schema, CRUD, products cache, and migration
+  src/resolver.ts      Existing-item/cache/Lambda barcode resolution
+  src/scanner.ts       Lazy native/ZXing camera, photo, and manual scanner
+  src/nutrition-ui.ts  Nutrition cards, detail labels, and editor UI
   src/styles.css       Application styles
   public/              Manifest and install icon
   vite.config.ts       GitHub Pages base path and generated offline service worker
@@ -66,6 +86,7 @@ apps/web/
 services/aws/src/
   upload/handler.ts    Auth-free text/csv upload Function URL
   sync/handler.ts      Shared-secret sync Function URL
+  lookup/handler.ts    USDA/OFF barcode Lookup Function URL
   notify/handler.ts    Daily Slack digest
   shared/db.ts         DynamoDB writes, expiration queries, and sync metadata
   shared/config.ts     Slack webhook SSM lookup
@@ -127,7 +148,7 @@ TypeScript is strict and targets ES2022 with NodeNext module resolution.
 
 ## PWA behavior
 
-The app uses IndexedDB database `food-expiry`, object store `items`, and database version 2. The natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`. It is used to detect duplicates and imports; item identity in local storage and AWS is the UUID `id`.
+The app uses IndexedDB database `food-expiry`, database version 3, and object stores `items` and `products`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Item identity in local storage and AWS remains the UUID `id`.
 
 Local writes:
 
@@ -136,6 +157,14 @@ Local writes:
 - Restore removes the deletion tombstone and marks the row pending.
 - The client retries sync automatically after local changes are scheduled, when the app becomes online, on window focus, and when the document becomes visible.
 - Sync sends at most 100 pending changes per request. Additional batches remain pending for another pass.
+
+Scanner behavior:
+
+- Native `BarcodeDetector` is used on supporting browsers, primarily Android Chrome.
+- A pure-JS ZXing fallback is bundled in a lazy chunk for iPhone Safari and unsupported browsers.
+- Camera tracking, torch controls, manual digits, and photo decoding are available.
+- A barcode is accepted only after two identical, check-digit-valid reads within one second.
+- Offline scans may save `barcode` with `nutritionPending: true`; pending items retry lookup when online, on focus, or on visibility changes.
 
 Production service-worker behavior:
 
@@ -208,7 +237,18 @@ The PWA and sync Lambda exchange JSON at the Lambda Function URL:
       "calories": 120,
       "quantity": 1,
       "createdAt": "2026-11-01T10:00:00.000Z",
-      "updatedAt": "2026-11-02T10:00:00.000Z"
+      "updatedAt": "2026-11-02T10:00:00.000Z",
+      "barcode": "0036000291452",
+      "nutritionPending": false,
+      "nutrition": {
+        "v": 1,
+        "source": "off",
+        "sourceId": "0036000291452",
+        "fetchedAt": "2026-11-02T10:00:00.000Z",
+        "serving": { "amount": 30, "unit": "g" },
+        "servingsPerContainer": 2,
+        "perServing": { "calories": 200, "protein": 5 }
+      }
     }
   ]
 }
@@ -233,12 +273,25 @@ Duplicate handling happens in the PWA: if a remote item matches an existing loca
 Local sync settings are stored separately on every device:
 
 - Sync endpoint base URL
+- Barcode lookup endpoint base URL
 - Shared secret
 - Local sync cursor
 - Last successful sync time
 - Default in-app alert window
 
 The secret is stored in browser `localStorage`; it is not a user login and provides only a single shared pantry credential.
+
+## Barcode lookup protocol
+
+The PWA POSTs one canonical barcode to the Lookup Lambda:
+
+```json
+{ "barcode": "0036000291452" }
+```
+
+The Lambda validates the barcode, queries USDA and Open Food Facts in parallel with 6-second source timeouts, normalizes one record, and returns `found`, `not_found`, or a retryable `error`. Found candidates include name/category hints and compact per-serving `NutritionData`. Missing nutrients remain omitted, so unknown values never become zero.
+
+Lookup order is existing non-deleted item with the same barcode, local `products` cache, then the Lambda. Corrections written to an existing item are also written to the local products cache for that barcode. Pending lookups are retried on the app's online/focus/visibility triggers.
 
 ## AWS backend
 
@@ -251,12 +304,15 @@ The SAM template provisions:
 - `expiresAt` TTL for deleted records.
 - `UploadFunction`: unauthenticated `text/csv` upload endpoint.
 - `SyncFunction`: authenticated shared-secret POST endpoint.
+- `LookupFunction`: shared-secret barcode lookup endpoint, reserved concurrency 3.
 - `NotifyFunction`: scheduled Slack digest.
 - `DailyNotificationSchedule`: 08:00 America/New_York daily, using EventBridge Scheduler.
 - Separate 14-day CloudWatch log groups for each Lambda.
-- The `SyncEndpoint` and `UploadEndpoint` CloudFormation outputs.
+- The `SyncEndpoint`, `LookupEndpoint`, and `UploadEndpoint` CloudFormation outputs.
 
 The table and GSI use 12 RCU and 5 WCU each (24 RCU / 10 WCU combined), with `FoodItemsV2` retained when the CloudFormation stack is deleted. `UpdateReplacePolicy: Delete` makes replacement of an old table safe while this repository's transition data is not needed.
+
+`ExpirationIndex` uses `INCLUDE` projection instead of `ALL`. It projects only the fields needed by the Slack digest and item expiration queries: name, category, quantity, notification window, deleted tombstone state, calories, timestamps, and server timestamp. Barcode and embedded nutrition are not projected into the GSI, avoiding unnecessary GSI storage and writes. A 50-item full sync with roughly 1-2 KB nutrition objects per item is approximately 100 table WCUs plus 50 projected GSI WCUs. This is a payload check, not an instruction to raise the existing 5 WCU per resource.
 
 The sync Function URL allows CORS only from:
 
@@ -288,7 +344,19 @@ aws ssm put-parameter \
   --overwrite
 ```
 
-Use the same secret in the PWA Settings page on every device. The Slack parameter must exist before the scheduled NotifyFunction runs. The sync parameter is read by the sync Lambda and is cached in its Lambda execution environment.
+Create the USDA FoodData Central API key parameter:
+
+```sh
+aws ssm put-parameter \
+  --name /food-expiry/usda-api-key \
+  --type SecureString \
+  --value "<key from api.data.gov>" \
+  --overwrite
+```
+
+Do not use `DEMO_KEY` in production. The USDA free key defaults to roughly 1,000 requests per hour; the Lookup Lambda handles HTTP 429 responses as source errors.
+
+Use the sync secret in the PWA Settings page on every device. The Slack parameter must exist before the scheduled NotifyFunction runs. The sync and USDA parameters are cached in their Lambda execution environments.
 
 The server-side Slack notification window is currently fixed at 30 days in `services/aws/src/config.ts`; the PWA also defaults to 30 days but stores a device-specific override in `localStorage`. `SPEC.md` mentions an old notification-window SSM parameter, but the current implementation does not read that parameter.
 
@@ -306,10 +374,10 @@ npm run deploy
 
 After deployment:
 
-1. Create or verify both SSM parameters.
-2. Copy `SyncEndpoint` from the CloudFormation outputs.
+1. Create or verify the Slack, sync, and USDA SSM parameters.
+2. Copy `SyncEndpoint` and `LookupEndpoint` from the CloudFormation outputs.
 3. Open Settings in the PWA.
-4. Enter the sync endpoint and exact shared sync secret.
+4. Enter the sync endpoint, lookup endpoint, and exact shared sync secret.
 5. Save settings, then choose **Sync now**.
 
 To see stack outputs manually:
@@ -381,6 +449,15 @@ Vitest currently covers:
 - Sync request validation and batch limits
 - ISO date validation and date math
 - Slack digest grouping, empty states, and payload splitting
+- Barcode check digits, canonicalization, GTIN variants, and leading-zero matching
+- Nutrient registry values, nutrition totals, coverage, and display rounding
+- USDA/OFF nutrition normalizers and source candidate selection
+- Nutrition and sync validation, unknown nutrient rejection, and 4 KB size limits
+- Category mapping and category fallback behavior
+- Lookup Lambda found/miss/retryable-error contracts with mocked fetch
+- Barcode resolver existing-item/cache/network behavior
+
+Manual QA targets iPhone installed PWA, Android Chrome PWA, online/offline camera scanning, permission denial, photo/manual fallback, batch mode, existing-item attachment, and correction reuse across devices.
 
 Run:
 
@@ -400,6 +477,7 @@ Tests import the workspace package `@food-expiry/core`; no browser or AWS emulat
 - CloudWatch log groups retain logs for 14 days.
 - DynamoDB tombstones exist for 90 days before TTL cleanup.
 - The PWA stores the sync secret in browser local storage, so backups and browser clearing affect local configuration.
+- Barcode lookup sends the barcode online to USDA and Open Food Facts through the Lookup Lambda. Pantry records remain local/device-synchronized; the PWA privacy text discloses lookup activity.
+- USDA data is public-domain/CC0. Open Food Facts data is ODbL and is attributed in item detail and Settings views.
 - The app may create duplicate local records for remote conflicts; it tracks `possibleDuplicate` and asks for merge confirmation.
 - There is no native push notification implementation; alerts are in-app plus the daily Slack digest.
-
