@@ -175,7 +175,6 @@ dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(
 dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .item-form { padding: 23px 25px 20px; }
 .nutrition-editor { padding: 23px 25px 20px; }
-.field-hint { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .scanner-panel { padding: 20px 22px 24px; }
 .scanner-status { margin: 8px 0; color: var(--muted); font-size: 12px; }
 .scanner-actions { display: flex; justify-content: flex-end; min-height: 0; }
@@ -259,6 +258,9 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrition-indicator.incomplete { background: #fff0d7; color: #9a6417; }
 .nutrition-indicator.pending { background: #e8eef8; color: #4d6689; }
 .nutrition-detail { max-width: 620px; }
+.nutrition-detail-dialog { padding: 20px; }
+.nutrition-detail-dialog .nutrition-detail { min-width: 0; }
+.nutrition-label-heading > div { min-width: 0; }
 .nutrition-label-heading { display: flex; justify-content: space-between; gap: 12px; }
 .serving-summary { color: var(--muted); font-size: 13px; }
 .nutrition-label-table { border-top: 2px solid #27372f; }
@@ -272,7 +274,7 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrient-field input { width: 90px; border: 1px solid var(--line); border-radius: 7px; padding: 7px; }
 .scanner-panel video { display: block; width: 100%; height: min(38vh, 300px); max-height: 300px; background: #111; border-radius: 10px; object-fit: cover; }
 .scanner-batch { display: block; margin: 8px 0; font-size: 12px; }
-.text-link { color: var(--forest); font-size: 12px; }
+.text-link { border: 0; padding: 0; background: transparent; color: var(--forest); font-size: 12px; text-decoration: underline; }
 
 @media (max-width: 600px) {
   .nutrition-card { padding: 16px; }
@@ -284,6 +286,7 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 @media (max-width: 760px) {
   dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .nutrition-editor { padding: 20px 18px max(18px, env(safe-area-inset-bottom)); }
+  .nutrition-detail-dialog { padding: 16px; }
   .scanner-panel { padding: 18px 17px max(18px, env(safe-area-inset-bottom)); }
   .scanner-panel video { height: min(30vh, 240px); }
   .nutrition-card { padding: 16px; }
