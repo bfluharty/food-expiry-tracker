@@ -56,7 +56,17 @@ Resources:
             - AttributeName: expirationSk
               KeyType: RANGE
           Projection:
-            ProjectionType: ALL
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - name
+              - category
+              - quantity
+              - notifyWindow
+              - deletedAt
+              - calories
+              - createdAt
+              - updatedAt
+              - serverUpdatedAt
           ProvisionedThroughput:
             ReadCapacityUnits: 12
             WriteCapacityUnits: 5

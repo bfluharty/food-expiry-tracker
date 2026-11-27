@@ -12,6 +12,8 @@ import type { FoodItem } from '@food-expiry/core';
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const TABLE_NAME = process.env.TABLE_NAME ?? '';
 
+// The ExpirationIndex excludes nutrition, so 50 realistic 1-2 KB items write
+// about 100 table WCU plus 50 projected GSI WCU on a full re-sync.
 export async function writeItems(items: FoodItem[]): Promise<void> {
   for (let index = 0; index < items.length; index += 25) {
     let requests: NonNullable<NonNullable<BatchWriteCommandInput['RequestItems']>[string]> =

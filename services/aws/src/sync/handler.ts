@@ -115,7 +115,7 @@ export async function handler(event: LambdaFunctionURLEvent): Promise<LambdaFunc
   }
 }
 
-function validateRequest(candidate: SyncRequest): SyncRequest {
+export function validateRequest(candidate: SyncRequest): SyncRequest {
   const changes: FoodItem[] = candidate.changes.map((item) => ({
     id: item.id,
     name: item.name.trim(),
@@ -126,7 +126,10 @@ function validateRequest(candidate: SyncRequest): SyncRequest {
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     ...(typeof item.notifyWindow === 'number' ? { notifyWindow: item.notifyWindow } : {}),
-    ...(typeof item.deletedAt === 'string' ? { deletedAt: item.deletedAt } : {})
+    ...(typeof item.deletedAt === 'string' ? { deletedAt: item.deletedAt } : {}),
+    ...(typeof item.barcode === 'string' ? { barcode: item.barcode } : {}),
+    ...(item.nutrition ? { nutrition: item.nutrition } : {}),
+    ...(typeof item.nutritionPending === 'boolean' ? { nutritionPending: item.nutritionPending } : {})
   }));
   return {
     ...(typeof candidate.cursor === 'string' ? { cursor: candidate.cursor } : {}),

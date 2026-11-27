@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isSyncRequest, syncRequestError, type FoodItem } from '@food-expiry/core';
+import { validateRequest } from '../services/aws/src/sync/handler.js';
 
 const validItem: FoodItem = {
   id: '90bf5a93-dda6-5a7f-9f64-b4eb014513c1',
@@ -35,5 +36,29 @@ describe('sync request validation', () => {
   it('identifies an invalid item field', () => {
     expect(syncRequestError({ changes: [{ ...validItem, name: 'x'.repeat(121) }] }))
       .toBe('Change 1 must have a non-empty name of at most 120 characters.');
+  });
+
+  it('preserves barcode and nutrition fields in the server sync mapper', () => {
+    const nutrition = {
+      v: 1 as const,
+      source: 'manual' as const,
+      fetchedAt: '2026-11-27T12:00:00.000Z',
+      serving: { amount: 30, unit: 'g' as const },
+      servingsPerContainer: 2,
+      perServing: { calories: 200, protein: 5 }
+    };
+    const result = validateRequest({
+      changes: [{
+        ...validItem,
+        barcode: '0036000291452',
+        nutrition,
+        nutritionPending: false
+      }]
+    });
+    expect(result.changes[0]).toMatchObject({
+      barcode: '0036000291452',
+      nutrition,
+      nutritionPending: false
+    });
   });
 });
