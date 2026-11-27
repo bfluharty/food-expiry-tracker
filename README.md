@@ -304,7 +304,7 @@ The SAM template provisions:
 - `expiresAt` TTL for deleted records.
 - `UploadFunction`: unauthenticated `text/csv` upload endpoint.
 - `SyncFunction`: authenticated shared-secret POST endpoint.
-- `LookupFunction`: shared-secret barcode lookup endpoint, reserved concurrency 3.
+- `LookupFunction`: shared-secret barcode lookup endpoint using the account's unreserved concurrency pool.
 - `NotifyFunction`: scheduled Slack digest.
 - `DailyNotificationSchedule`: 08:00 America/New_York daily, using EventBridge Scheduler.
 - Separate 14-day CloudWatch log groups for each Lambda.
@@ -312,7 +312,7 @@ The SAM template provisions:
 
 The table and GSI use 12 RCU and 5 WCU each (24 RCU / 10 WCU combined), with `FoodItemsV2` retained when the CloudFormation stack is deleted. `UpdateReplacePolicy: Delete` makes replacement of an old table safe while this repository's transition data is not needed.
 
-`ExpirationIndex` uses `INCLUDE` projection instead of `ALL`. It projects only the fields needed by the Slack digest and item expiration queries: name, category, quantity, notification window, deleted tombstone state, calories, timestamps, and server timestamp. Barcode and embedded nutrition are not projected into the GSI, avoiding unnecessary GSI storage and writes. A 50-item full sync with roughly 1-2 KB nutrition objects per item is approximately 100 table WCUs plus 50 projected GSI WCUs. This is a payload check, not an instruction to raise the existing 5 WCU per resource.
+`ExpirationIndex` currently uses `ALL` projection because the deployed GSI cannot change projection properties in place. This means barcode and embedded nutrition are projected into the GSI and increase GSI storage/write usage. DynamoDB will not accept an in-place projection change; changing it would require a separately named GSI or a planned table replacement. A 50-item full sync with roughly 1-2 KB nutrition objects per item is approximately 100 table WCUs plus 50 projected GSI WCUs. This is a payload check, not an instruction to raise the existing 5 WCU per resource.
 
 The sync Function URL allows CORS only from:
 

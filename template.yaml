@@ -56,17 +56,7 @@ Resources:
             - AttributeName: expirationSk
               KeyType: RANGE
           Projection:
-            ProjectionType: INCLUDE
-            NonKeyAttributes:
-              - name
-              - category
-              - quantity
-              - notifyWindow
-              - deletedAt
-              - calories
-              - createdAt
-              - updatedAt
-              - serverUpdatedAt
+            ProjectionType: ALL
           ProvisionedThroughput:
             ReadCapacityUnits: 12
             WriteCapacityUnits: 5
@@ -131,7 +121,6 @@ Resources:
     Properties:
       FunctionName: food-expiry-lookup
       Timeout: 15
-      ReservedConcurrentExecutions: 3
       CodeUri: .
       Handler: lookup/handler.handler
       Environment:
