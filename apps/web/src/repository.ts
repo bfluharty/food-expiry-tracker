@@ -1,9 +1,9 @@
-import { naturalKey, newItem } from '@food-expiry/core';
-import type { FoodItem, FoodItemInput, ItemRepository } from '@food-expiry/core';
+import { naturalKey, newItem, totalsFor } from '@food-expiry/core';
+import type { FoodCategory, FoodItem, FoodItemInput, ItemRepository, NutritionData, ProductCacheRecord } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
 const DATABASE_NAME = 'food-expiry';
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 let databasePromise: Promise<IDBDatabase> | undefined;
 
 export class DuplicateNaturalKeyError extends Error {
@@ -122,6 +122,91 @@ export class IndexedDbItemRepository implements ItemRepository {
     );
   }
 
+  async findLatestByBarcode(barcode: string): Promise<FoodItem | undefined> {
+    const tx = (await openDatabase()).transaction('items', 'readonly');
+    const matches = await request(tx.objectStore('items').index('barcode').getAll(barcode)) as
+      StoredFoodItem[];
+    await transactionDone(tx);
+    return matches
+      .filter((item) => !item.deletedAt && item.nutrition)
+      .map(clean)
+      .sort((first, second) => (second.updatedAt ?? '').localeCompare(first.updatedAt ?? ''))[0];
+  }
+
+  async findByBarcodeAndExpiration(
+    barcode: string,
+    expirationDate: string
+  ): Promise<FoodItem | undefined> {
+    const tx = (await openDatabase()).transaction('items', 'readonly');
+    const matches = await request(tx.objectStore('items').index('barcode').getAll(barcode)) as
+      StoredFoodItem[];
+    await transactionDone(tx);
+    return matches
+      .map(clean)
+      .find((item) => !item.deletedAt && item.expirationDate === expirationDate);
+  }
+
+  async getProduct(barcode: string): Promise<ProductCacheRecord | undefined> {
+    const tx = (await openDatabase()).transaction('products', 'readonly');
+    const product = await request(tx.objectStore('products').get(barcode)) as
+      ProductCacheRecord | undefined;
+    await transactionDone(tx);
+    if (!product) return undefined;
+    const touched = { ...product, lastUsedAt: new Date().toISOString() };
+    await this.cacheProduct(touched);
+    return touched;
+  }
+
+  async cacheProduct(product: ProductCacheRecord): Promise<void> {
+    const tx = (await openDatabase()).transaction('products', 'readwrite');
+    tx.objectStore('products').put(product);
+    await transactionDone(tx);
+  }
+
+  async cacheNutritionCorrection(
+    barcode: string,
+    nutrition: NutritionData,
+    name: string,
+    categoryHint?: FoodCategory
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await this.cacheProduct({
+      barcode,
+      nutrition,
+      name,
+      ...(categoryHint ? { categoryHint } : {}),
+      cachedAt: now,
+      lastUsedAt: now
+    });
+  }
+
+  async applyNutrition(
+    id: string,
+    nutrition: NutritionData | undefined,
+    clearPending = true
+  ): Promise<FoodItem> {
+    const tx = (await openDatabase()).transaction('items', 'readwrite');
+    const objectStore = tx.objectStore('items');
+    const stored = await request(objectStore.get(id)) as StoredFoodItem | undefined;
+    if (!stored || stored.deletedAt) throw new Error('The item no longer exists.');
+    const item = clean(stored);
+    const updatedAt = nextUpdatedAt(item.updatedAt);
+    const updated: FoodItem = {
+      ...item,
+      ...(nutrition ? { nutrition } : {}),
+      ...(clearPending ? { nutritionPending: false } : {}),
+      updatedAt,
+      syncPending: true
+    };
+    if (nutrition) {
+      const computed = totalsFor(updated);
+      if (computed?.calories !== undefined) updated.calories = Math.round(computed.calories);
+    }
+    objectStore.put(store(updated, stored._naturalKey));
+    await transactionDone(tx);
+    return updated;
+  }
+
   async bulkUpsert(inputs: FoodItemInput[]): Promise<FoodItem[]> {
     const tx = (await openDatabase()).transaction('items', 'readwrite');
     const objectStore = tx.objectStore('items');
@@ -208,6 +293,7 @@ function openDatabase(): Promise<IDBDatabase> {
         items.createIndex('expirationDate', 'expirationDate');
         items.createIndex('category', 'category');
         items.createIndex('naturalKey', '_naturalKey', { unique: true });
+        items.createIndex('barcode', 'barcode');
       } else {
         const items = opening.transaction?.objectStore('items');
         if (!items) {
@@ -215,6 +301,7 @@ function openDatabase(): Promise<IDBDatabase> {
           return;
         }
         if (items.indexNames.contains('naturalKey')) items.deleteIndex('naturalKey');
+        if (!items.indexNames.contains('barcode')) items.createIndex('barcode', 'barcode');
         const seenKeys = new Set<string>();
         const cursorRequest = items.openCursor();
         cursorRequest.onsuccess = () => {
@@ -230,6 +317,9 @@ function openDatabase(): Promise<IDBDatabase> {
           cursor.update(item);
           cursor.continue();
         };
+      }
+      if (!database.objectStoreNames.contains('products')) {
+        database.createObjectStore('products', { keyPath: 'barcode' });
       }
     };
     opening.onsuccess = () => resolve(opening.result);

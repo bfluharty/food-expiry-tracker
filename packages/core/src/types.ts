@@ -37,6 +37,15 @@ export interface NutritionData {
   edited?: NutrientKey[];
 }
 
+export interface ProductCacheRecord {
+  barcode: string;
+  nutrition: NutritionData;
+  name: string;
+  categoryHint?: FoodCategory;
+  cachedAt: string;
+  lastUsedAt: string;
+}
+
 export interface FoodItem extends Required<Omit<FoodItemInput, 'notifyWindow'>> {
   notifyWindow?: number;
   deletedAt?: string;
