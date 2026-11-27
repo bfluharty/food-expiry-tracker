@@ -1,10 +1,10 @@
-import { timingSafeEqual } from 'node:crypto';
 import type { LambdaFunctionURLEvent, LambdaFunctionURLResult } from 'aws-lambda';
-import { isSyncRequest, syncRequestError, type FoodItem, type SyncRequest } from '@food-expiry/core';
+import { isSyncRequest, syncRequestError } from '../../../../packages/core/src/sync-validation.js';
+import type { FoodItem, SyncRequest } from '../../../../packages/core/src/types.js';
 import { GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { getSyncSecret } from '../shared/sync-auth.js';
+import { constantTimeEqual, getSyncSecret } from '../shared/sync-auth.js';
 import { updateLastDataUpdatedAt } from '../shared/db.js';
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -144,11 +144,6 @@ function getHeader(event: LambdaFunctionURLEvent, name: string): string | undefi
   return entry?.[1];
 }
 
-function constantTimeEqual(expected: string, actual: string): boolean {
-  const expectedBytes = Buffer.from(expected);
-  const actualBytes = Buffer.from(actual);
-  return expectedBytes.length === actualBytes.length && timingSafeEqual(expectedBytes, actualBytes);
-}
 
 function response(statusCode: number, body: object | string): LambdaFunctionURLResult {
   return {

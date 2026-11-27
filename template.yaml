@@ -22,6 +22,12 @@ Resources:
       LogGroupName: /aws/lambda/food-expiry-notifier
       RetentionInDays: 14
 
+  LookupLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/food-expiry-lookup
+      RetentionInDays: 14
+
   FoodItemsTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -110,6 +116,49 @@ Resources:
         Target: es2022
         Format: cjs
 
+  LookupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: food-expiry-lookup
+      Timeout: 15
+      ReservedConcurrentExecutions: 3
+      CodeUri: .
+      Handler: lookup/handler.handler
+      Environment:
+        Variables:
+          SYNC_SECRET_PARAMETER: /food-expiry/sync-api-key
+          USDA_API_KEY_PARAMETER: /food-expiry/usda-api-key
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref LookupLogGroup
+      Policies:
+        - Statement:
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource:
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/food-expiry/sync-api-key
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/food-expiry/usda-api-key
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - https://bfluharty.github.io
+            - http://localhost:5173
+            - http://127.0.0.1:5173
+          AllowMethods:
+            - POST
+          AllowHeaders:
+            - content-type
+            - x-api-key
+          MaxAge: 86400
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - services/aws/src/lookup/handler.ts
+        Target: es2022
+        Format: cjs
+
   SyncLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -193,6 +242,9 @@ Outputs:
   UploadEndpoint:
     Description: POST CSV files to this endpoint.
     Value: !GetAtt UploadFunctionUrl.FunctionUrl
+  LookupEndpoint:
+    Description: POST a barcode to look it up with the x-api-key header.
+    Value: !GetAtt LookupFunctionUrl.FunctionUrl
   TableName:
     Value: !Ref FoodItemsTable
   SyncEndpoint:

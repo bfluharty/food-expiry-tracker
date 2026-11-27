@@ -5,7 +5,7 @@ export * from './csv.js';
 export * from './summary.js';
 export * from './digest.js';
 export * from './notification.js';
-export * from './sync-validation.js';
+export { isSyncRequest, syncRequestError } from './sync-validation.js';
 export * from './nutrients.js';
 export * from './nutrition.js';
 export * from './barcode.js';
