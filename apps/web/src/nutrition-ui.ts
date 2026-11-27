@@ -1,0 +1,107 @@
+import {
+  NUTRIENT_REGISTRY,
+  formatNutrientValue,
+  nutritionState,
+  pantryTotals,
+  totalsFor,
+  type FoodItem,
+  type NutrientKey,
+  type NutritionData
+} from '@food-expiry/core';
+
+export function escapeNutrition(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[character] ?? character);
+}
+
+export function nutritionIndicator(item: FoodItem): string {
+  const state = nutritionState(item);
+  if (state === 'incomplete') return '<button class="nutrition-indicator incomplete" data-action="nutrition-detail" data-id="' + escapeNutrition(item.id) + '" title="Missing servings">Incomplete nutrition</button>';
+  if (state === 'pending') return '<button class="nutrition-indicator pending" data-action="nutrition-detail" data-id="' + escapeNutrition(item.id) + '" title="Nutrition lookup pending">Pending nutrition</button>';
+  return '';
+}
+
+export function nutritionCardHtml(items: FoodItem[]): string {
+  const result = pantryTotals(items);
+  const protein = result.totals.protein ?? 0;
+  const carbs = result.totals.totalCarbs ?? 0;
+  const fat = result.totals.totalFat ?? 0;
+  const nonzero = NUTRIENT_REGISTRY
+    .map((entry) => ({ entry, value: result.totals[entry.key] }))
+    .filter((row) => typeof row.value === 'number' && row.value > 0);
+  return `
+    <section class="card nutrition-card">
+      <div class="section-title">
+        <div><p class="eyebrow">PANTRY NUTRITION</p><h2>Inventory macros</h2></div>
+        <span class="section-icon">◎</span>
+      </div>
+      <div class="nutrition-macro-grid">
+        <div><strong>${formatNutrientValue('protein', protein)} g</strong><span>Protein</span></div>
+        <div><strong>${formatNutrientValue('totalCarbs', carbs)} g</strong><span>Carbohydrates</span></div>
+        <div><strong>${formatNutrientValue('totalFat', fat)} g</strong><span>Fat</span></div>
+      </div>
+      <p class="nutrition-coverage">Based on ${result.covered} of ${result.eligible} items</p>
+      ${nonzero.length ? `<details class="all-nutrients"><summary>All nutrients</summary><div class="nutrient-list">${nonzero.map(({ entry, value }) =>
+        `<div><span>${escapeNutrition(entry.label)}</span><strong>${formatNutrientValue(entry.key, value!)} ${entry.unit}</strong></div>`
+      ).join('')}</div></details>` : '<p class="empty-note">No nutrition values are complete yet.</p>'}
+    </section>`;
+}
+
+export function nutritionDetailHtml(item: FoodItem): string {
+  const nutrition = item.nutrition;
+  if (!nutrition) {
+    return `<section class="nutrition-detail"><p class="settings-copy">${item.nutritionPending ? 'Nutrition lookup is pending.' : 'No nutrition is stored for this item.'}</p></section>`;
+  }
+  const totals = totalsFor(item);
+  const servingText = nutrition.serving.text
+    ? escapeNutrition(nutrition.serving.text)
+    : `${nutrition.serving.amount} ${nutrition.serving.unit}`;
+  const rows = NUTRIENT_REGISTRY
+    .filter((entry) => nutrition.perServing[entry.key] !== undefined)
+    .map((entry) => {
+      const perServing = nutrition.perServing[entry.key]!;
+      const whole = totals?.[entry.key];
+      const dv = entry.dailyValue && perServing
+        ? `${Math.round(perServing / entry.dailyValue * 100)}% DV`
+        : '';
+      return `<div class="label-row"><span>${escapeNutrition(entry.label)}</span><strong>${formatNutrientValue(entry.key, perServing)} ${entry.unit}${dv ? ` <small>${dv}</small>` : ''}</strong><em>${whole === undefined ? '—' : `${formatNutrientValue(entry.key, whole)} ${entry.unit} total`}</em></div>`;
+    });
+  const sourceText = nutrition.source === 'off'
+    ? '<a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Data from Open Food Facts (ODbL)</a>'
+    : '<a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">Data from USDA FoodData Central (CC0)</a>';
+  return `
+    <section class="nutrition-detail">
+      <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><span>${escapeNutrition(item.category)}</span></div>
+      <p class="serving-summary">Serving: ${servingText}${nutrition.servingsPerContainer ? ` · ${formatNutrientValue('protein', nutrition.servingsPerContainer)} servings/container${nutrition.servingsBasis === 'computed' ? ' (estimated)' : ''}` : ''}</p>
+      ${rows.length ? `<div class="nutrition-label-table">${rows.join('')}</div>` : '<p class="empty-note">No nutrient values are available.</p>'}
+      ${item.nutrition ? `<div class="nutrition-source">${nutrition.source === 'manual' ? 'Source: manual correction' : sourceText}</div>` : ''}
+    </section>`;
+}
+
+export function nutritionEditorHtml(item?: FoodItem, draft?: NutritionData): string {
+  const nutrition = draft ?? item?.nutrition;
+  const groups = ['macro', 'vitamin', 'mineral', 'other'] as const;
+  const title = item ? 'Edit nutrition' : 'Add nutrition';
+  return `
+    <form id="nutrition-form" class="nutrition-editor">
+      <div class="dialog-heading"><div><p class="eyebrow">PER-SERVING VALUES</p><h2>${title}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
+      <div class="form-pair">
+        <div><label class="field-label" for="nutrition-serving-amount">Serving amount</label><input id="nutrition-serving-amount" class="text-field" type="number" min="0.01" step="0.01" value="${nutrition?.serving.amount ?? ''}" /></div>
+        <div><label class="field-label" for="nutrition-serving-unit">Serving unit</label><select id="nutrition-serving-unit" class="text-field"><option value="g" ${nutrition?.serving.unit === 'g' ? 'selected' : ''}>grams</option><option value="ml" ${nutrition?.serving.unit === 'ml' ? 'selected' : ''}>milliliters</option><option value="other" ${nutrition?.serving.unit === 'other' ? 'selected' : ''}>other</option></select></div>
+      </div>
+      <label class="field-label" for="nutrition-serving-text">Serving description</label><input id="nutrition-serving-text" class="text-field" value="${escapeNutrition(nutrition?.serving.text ?? '')}" placeholder="e.g. 1 pouch (30 g)" />
+      <label class="field-label" for="nutrition-servings">Servings per container</label><input id="nutrition-servings" class="text-field" type="number" min="0.1" step="0.1" value="${nutrition?.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" />
+      ${groups.map((group) => `
+        <fieldset class="nutrient-editor-group"><legend>${group === 'macro' ? 'Macros' : group === 'vitamin' ? 'Vitamins' : group === 'mineral' ? 'Minerals' : 'Other'}</legend>
+          ${NUTRIENT_REGISTRY.filter((entry) => entry.group === group).map((entry) =>
+            `<label class="nutrient-field"><span>${escapeNutrition(entry.label)} <small>${entry.unit}</small></span><input type="number" min="0" step="any" data-nutrient="${entry.key}" value="${nutrition?.perServing[entry.key] ?? ''}" placeholder="Unknown" /></label>`
+          ).join('')}
+        </fieldset>`).join('')}
+      <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">Save nutrition</button></div>
+    </form>`;
+}
+
+export function nutritionKeyLabel(key: NutrientKey): string {
+  return NUTRIENT_REGISTRY.find((entry) => entry.key === key)?.label ?? key;
+}

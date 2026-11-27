@@ -8,15 +8,20 @@ import {
   syncRequestError,
   validateCsv,
   totalsFor,
+  nutritionState,
+  NUTRIENT_REGISTRY,
+  pantryTotals,
   type FoodItem,
   type FoodItemInput,
   type SyncResponse,
   type NutritionData,
-  type FoodCategory
+  type FoodCategory,
+  type NutrientKey
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
 import { openBarcodeScanner } from './scanner.js';
 import { resolveBarcode, resolvePendingNutrition } from './resolver.js';
+import { nutritionCardHtml, nutritionDetailHtml, nutritionEditorHtml, nutritionIndicator } from './nutrition-ui.js';
 import './styles.css';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -52,6 +57,8 @@ const state: {
   syncStatus: string;
   syncing: boolean;
   persistStatus: string;
+  missingNutrition: boolean;
+  nutritionMetric: 'calories' | 'protein' | 'carbs' | 'fat';
 } = {
   items: [],
   tab: defaults.tab,
@@ -63,7 +70,9 @@ const state: {
   updateAvailable: false,
   syncStatus: 'Not configured',
   syncing: false,
-  persistStatus: 'Checking browser storage…'
+  persistStatus: 'Checking browser storage…',
+  missingNutrition: false,
+  nutritionMetric: 'calories'
 };
 let workerRegistration: ServiceWorkerRegistration | undefined;
 let reloadAfterUpdate = false;
@@ -151,17 +160,31 @@ function renderDashboard(active: FoodItem[], expiring: FoodItem[], expired: Food
   };
   const byCategory = FOOD_CATEGORIES.map((category) => {
     const items = active.filter((item) => item.category === category);
+    const categoryTotals = pantryTotals(items).totals;
     return {
       category,
       items,
       units: items.reduce((total, item) => total + item.quantity, 0),
-      calories: items.reduce((total, item) => total + item.calories * item.quantity, 0)
+      calories: items.reduce((total, item) => total + item.calories * item.quantity, 0),
+      protein: categoryTotals.protein ?? 0,
+      carbs: categoryTotals.totalCarbs ?? 0,
+      fat: categoryTotals.totalFat ?? 0
     };
   }).filter((group) => group.items.length > 0)
     .sort((first, second) =>
       Number(first.category === 'Misc') - Number(second.category === 'Misc')
       || first.category.localeCompare(second.category));
-  const maxCalories = Math.max(0, ...byCategory.map((group) => group.category === 'Misc' ? 0 : group.calories));
+  const metricValue = (group: (typeof byCategory)[number]): number => {
+    if (state.nutritionMetric === 'protein') return group.protein;
+    if (state.nutritionMetric === 'carbs') return group.carbs;
+    if (state.nutritionMetric === 'fat') return group.fat;
+    return group.calories;
+  };
+  const metricMax = Math.max(0, ...byCategory.map((group) => group.category === 'Misc' ? 0 : metricValue(group)));
+  const metricLabel = state.nutritionMetric === 'calories' ? 'total cal'
+    : state.nutritionMetric === 'protein' ? 'g protein'
+      : state.nutritionMetric === 'carbs' ? 'g carbs'
+        : 'g fat';
   const weeks = Array.from({ length: 8 }, (_, index) => {
     const start = addDays(today(), index * 7);
     const end = addDays(start, 6);
@@ -180,11 +203,12 @@ function renderDashboard(active: FoodItem[], expiring: FoodItem[], expired: Food
       ${statCard('Expiring soon', expiring.length, 'amber', 'show-expiring')}
       ${statCard('Expired', expired.length, 'rose', 'show-expired')}
     </section>
+    ${nutritionCardHtml(active)}
     <div class="dashboard-grid">
       <section class="card category-card">
-        <div class="section-title"><div><p class="eyebrow">YOUR INVENTORY</p><h2>By category</h2></div><span class="section-icon">◒</span></div>
+        <div class="section-title"><div><p class="eyebrow">YOUR INVENTORY</p><h2>By category</h2></div><select id="nutrition-metric" class="text-field" aria-label="Nutrition metric"><option value="calories" ${state.nutritionMetric === 'calories' ? 'selected' : ''}>Calories</option><option value="protein" ${state.nutritionMetric === 'protein' ? 'selected' : ''}>Protein</option><option value="carbs" ${state.nutritionMetric === 'carbs' ? 'selected' : ''}>Carbs</option><option value="fat" ${state.nutritionMetric === 'fat' ? 'selected' : ''}>Fat</option></select></div>
         ${byCategory.length ? `<div class="category-bars">${byCategory.map((group) => `
-          <div class="category-row"><div class="category-label"><span>${escapeHtml(group.category)}</span><strong>${group.items.length} <small>${group.items.length === 1 ? 'item' : 'items'} · ${group.units} total units${group.category === 'Misc' ? '' : ` · ${group.calories.toLocaleString()} total cal`}</small></strong></div>${group.category === 'Misc' ? '' : `<div class="bar-track"><span style="width:${maxCalories ? group.calories / maxCalories * 100 : 0}%"></span></div>`}</div>
+          <div class="category-row"><div class="category-label"><span>${escapeHtml(group.category)}</span><strong>${group.items.length} <small>${group.items.length === 1 ? 'item' : 'items'} · ${group.units} total units${group.category === 'Misc' ? '' : ` · ${metricValue(group).toLocaleString()} ${metricLabel}`}</small></strong></div>${group.category === 'Misc' ? '' : `<div class="bar-track"><span style="width:${metricMax ? metricValue(group) / metricMax * 100 : 0}%"></span></div>`}</div>
         `).join('')}</div>` : '<p class="empty-note">Add your first food item to see your inventory here.</p>'}
       </section>
       <section class="card expiry-card">
@@ -199,12 +223,14 @@ function renderDashboard(active: FoodItem[], expiring: FoodItem[], expired: Food
       </section>
     </div>
     <section class="card next-card"><div class="section-title"><div><p class="eyebrow">UP NEXT</p><h2>Coming up soon</h2></div><button class="text-button" data-tab="items">See all →</button></div>${expiring.length ? renderFoodList(expiring.slice(0, 5), false) : '<p class="empty-note">No food is approaching its expiration date.</p>'}</section>
-    <p class="privacy-note"><span>◉</span> Your pantry is stored privately on this device. <button data-tab="settings">Learn about sync</button></p>`;
+    <p class="privacy-note"><span>◉</span> Pantry data is stored on this device and synced only when configured. Scanned barcodes are sent online for lookup. <button data-tab="settings">Learn about sync</button></p>`;
 }
 
 function renderItems(active: FoodItem[]): string {
   const matching = active.filter((item) => (state.category === 'all' || item.category === state.category)
     && item.name.toLowerCase().includes(state.search.toLowerCase())
+    && (!state.missingNutrition || (item.category !== 'Medicine'
+      && (!item.nutrition || nutritionState(item) !== 'complete')))
     && ((!state.expiringOnly && !state.expiredOnly)
       || (state.expiringOnly && item.expirationDate >= today()
         && item.expirationDate <= addDays(today(), item.notifyWindow ?? alertWindow()))
@@ -222,6 +248,7 @@ function renderItems(active: FoodItem[]): string {
       <div class="status-filters" role="group" aria-label="Filter by expiration status">
         <label class="status-filter"><input id="expiring-filter" type="checkbox" ${state.expiringOnly ? 'checked' : ''} /><span>Expiring soon</span></label>
         <label class="status-filter"><input id="expired-filter" type="checkbox" ${state.expiredOnly ? 'checked' : ''} /><span>Expired</span></label>
+        <label class="status-filter"><input id="missing-nutrition-filter" type="checkbox" ${state.missingNutrition ? 'checked' : ''} /><span>Missing nutrition</span></label>
       </div>
       <div class="filter-actions"><button class="button secondary" data-action="import">↑ Import CSV</button><button class="button secondary" data-action="export">↓ Export CSV</button></div>
     </section>
@@ -235,6 +262,7 @@ function renderItems(active: FoodItem[]): string {
 
 function renderSettings(lastSync: string | null, stale: boolean): string {
   const endpoint = localStorage.getItem(settingKeys.endpoint) ?? '';
+  const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
   return `
     ${stale ? '<div class="notice warning">Your pantry has not synced in over a day. Open this page while online to catch up.</div>' : ''}
     <section class="card settings-card">
@@ -248,10 +276,12 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
       <div class="section-title"><div><p class="eyebrow">DEVICE SYNC</p><h2>Keep your devices in sync</h2></div><span class="section-icon">↻</span></div>
       <p class="settings-copy">Connect to the AWS sync endpoint to share your pantry between phones. Your secret is stored only on this device and is never part of the app build.</p>
       <label class="field-label" for="sync-endpoint">Sync endpoint URL</label><input id="sync-endpoint" class="text-field" type="url" autocomplete="url" placeholder="https://…lambda-url…on.aws" value="${escapeHtml(endpoint)}" />
+      <label class="field-label" for="lookup-endpoint">Barcode lookup endpoint URL</label><input id="lookup-endpoint" class="text-field" type="url" autocomplete="url" placeholder="https://…lambda-url…on.aws" value="${escapeHtml(lookupEndpoint)}" />
       <label class="field-label" for="sync-secret">Shared sync secret</label><input id="sync-secret" class="text-field" type="password" autocomplete="new-password" placeholder="Enter once; leave blank to keep the saved secret" />
       <div class="sync-detail"><span>Last synced</span><strong>${lastSync ? `${escapeHtml(new Date(lastSync).toLocaleString())}${stale ? ' · Stale' : ''}` : 'Never'}</strong></div>
       <div class="sync-buttons"><button class="button primary" data-action="sync-now" ${state.syncing ? 'disabled' : ''}>${state.syncing ? 'Syncing…' : '↻ Sync now'}</button><button class="button secondary" data-action="save-sync">Save sync settings</button></div>
       <p class="privacy-note">Sync is best-effort. The app always works offline with local data.</p>
+      <p class="privacy-note">Nutrition sources: <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central (CC0)</a> and <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts (ODbL)</a>.</p>
     </section>
     <section class="card settings-card safety-card">
       <div class="section-title"><div><p class="eyebrow">YOUR DATA</p><h2>Keep a copy of your pantry</h2></div><span class="section-icon">↓</span></div>
@@ -277,7 +307,7 @@ function renderFoodList(items: FoodItem[], compact: boolean, table = false): str
     const expiryText = days < 0 ? `${Math.abs(days)}d overdue` : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days`;
     return `<article class="food-row ${compact ? 'compact' : ''} ${table ? 'table-row' : ''} ${status}">
       <span class="food-avatar ${status}">${escapeHtml(item.name.slice(0, 1).toUpperCase())}</span>
-      <span class="food-info"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.category)} · ${item.calories} cal${item.notifyWindow ? ` · ${item.notifyWindow}d alert` : ''}${item.possibleDuplicate ? ' · Possible duplicate' : ''}</small></span>
+      <span class="food-info"><button class="food-name-button" data-action="nutrition-detail" data-id="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong></button><small>${escapeHtml(item.category)} · ${item.calories} cal${item.notifyWindow ? ` · ${item.notifyWindow}d alert` : ''}${item.possibleDuplicate ? ' · Possible duplicate' : ''}</small>${item.category !== 'Medicine' ? nutritionIndicator(item) : ''}</span>
       <span class="expiry-label"><i></i>${escapeHtml(item.expirationDate)}<small>${expiryText}</small></span>
       <span class="quantity-label"><strong>${item.quantity}</strong><small>${item.quantity === 1 ? 'item' : 'items'}</small></span>
       <span class="row-actions">
@@ -292,10 +322,17 @@ function renderFoodList(items: FoodItem[], compact: boolean, table = false): str
 function showItemDialog(id?: string): void {
   state.editingId = id;
   const item = id ? state.items.find((candidate) => candidate.id === id) : undefined;
-  scannedBarcode = item?.barcode;
-  scannedNutrition = item?.nutrition;
-  scannedServingsBasis = item?.nutrition?.servingsBasis;
-  scannedNutritionPending = item?.nutritionPending ?? false;
+  if (item) {
+    scannedBarcode = item.barcode;
+    scannedNutrition = item.nutrition;
+    scannedServingsBasis = item.nutrition?.servingsBasis;
+    scannedNutritionPending = item.nutritionPending ?? false;
+  } else if (!scannedBarcode && !scannedNutrition && !scannedNutritionPending) {
+    scannedBarcode = undefined;
+    scannedNutrition = undefined;
+    scannedServingsBasis = undefined;
+    scannedNutritionPending = false;
+  }
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   dialog.innerHTML = `
@@ -377,6 +414,27 @@ function showUsedConfirmation(id: string): void {
     </section>`;
   dialog.showModal();
   dialog.querySelector<HTMLButtonElement>('[data-action="cancel-used"]')?.focus();
+}
+
+function showNutritionDetailDialog(id: string): void {
+  const item = state.items.find((candidate) => candidate.id === id);
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!item || !dialog) return;
+  state.editingId = id;
+  dialog.innerHTML = `
+    <section>
+      ${nutritionDetailHtml(item)}
+      ${item.category === 'Medicine' ? '' : '<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Close</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="' + escapeHtml(item.id) + '">Edit nutrition</button></div>'}
+    </section>`;
+  dialog.showModal();
+}
+
+function showNutritionEditor(id?: string): void {
+  const item = id ? state.items.find((candidate) => candidate.id === id) : undefined;
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  dialog.innerHTML = nutritionEditorHtml(item, scannedNutrition);
+  dialog.showModal();
 }
 
 function scannedNutritionTemplate(): string {
@@ -668,6 +726,12 @@ app.addEventListener('click', async (event) => {
     } else if (action === 'edit' && id) {
       showItemDialog(id);
       return;
+    } else if (action === 'nutrition-detail' && id) {
+      showNutritionDetailDialog(id);
+      return;
+    } else if (action === 'edit-nutrition') {
+      showNutritionEditor(id ?? state.editingId);
+      return;
     } else if (action === 'close-dialog') {
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
@@ -719,12 +783,20 @@ app.addEventListener('click', async (event) => {
       state.notice = `Your default alert window is now ${value} days.`;
     } else if (action === 'save-sync') {
       const endpoint = document.querySelector<HTMLInputElement>('#sync-endpoint')?.value.trim() ?? '';
+      const lookupEndpoint = document.querySelector<HTMLInputElement>('#lookup-endpoint')?.value.trim() ?? '';
       const secret = document.querySelector<HTMLInputElement>('#sync-secret')?.value
         || localStorage.getItem(settingKeys.secret) || '';
       if (!endpoint || !secret) throw new Error('Enter both the sync endpoint URL and shared secret.');
       const parsed = new URL(endpoint);
       if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) throw new Error('The sync endpoint must use HTTPS.');
       localStorage.setItem(settingKeys.endpoint, parsed.toString().replace(/\/+$/, ''));
+      if (lookupEndpoint) {
+        const parsedLookup = new URL(lookupEndpoint);
+        if (parsedLookup.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsedLookup.hostname)) {
+          throw new Error('The lookup endpoint must use HTTPS.');
+        }
+        localStorage.setItem(settingKeys.lookupEndpoint, parsedLookup.toString().replace(/\/+$/, ''));
+      }
       localStorage.setItem(settingKeys.secret, secret);
       state.notice = 'Sync settings saved on this device.';
       state.syncStatus = 'Ready to sync';
@@ -788,6 +860,71 @@ app.addEventListener('click', async (event) => {
 });
 
 app.addEventListener('submit', async (event) => {
+  if (event.target instanceof HTMLFormElement && event.target.id === 'nutrition-form') {
+    event.preventDefault();
+    try {
+      const form = event.target;
+      const amount = Number((form.querySelector('#nutrition-serving-amount') as HTMLInputElement)?.value);
+      const unit = (form.querySelector('#nutrition-serving-unit') as HTMLSelectElement)?.value as NutritionData['serving']['unit'];
+      const text = (form.querySelector('#nutrition-serving-text') as HTMLInputElement)?.value.trim();
+      const servingsRaw = (form.querySelector('#nutrition-servings') as HTMLInputElement)?.value.trim();
+      const servings = servingsRaw ? Number(servingsRaw) : undefined;
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error('Serving amount must be greater than zero.');
+      if (unit !== 'g' && unit !== 'ml' && unit !== 'other') throw new Error('Choose a valid serving unit.');
+      if (servings !== undefined && (!Number.isFinite(servings) || servings <= 0 || servings > 1000)) {
+        throw new Error('Servings per container must be greater than zero.');
+      }
+      const perServing: NutritionData['perServing'] = {};
+      const edited: NutrientKey[] = [];
+      for (const entry of NUTRIENT_REGISTRY) {
+        const input = form.querySelector(`[data-nutrient="${entry.key}"]`) as HTMLInputElement | null;
+        const raw = input?.value.trim() ?? '';
+        if (raw) {
+          const value = Number(raw);
+          if (!Number.isFinite(value) || value < 0) throw new Error(`${entry.label} must be a non-negative number.`);
+          perServing[entry.key] = value;
+          edited.push(entry.key);
+        }
+      }
+      const existing = state.editingId ? state.items.find((item) => item.id === state.editingId) : undefined;
+      const prior = existing?.nutrition ?? scannedNutrition;
+      const nutrition: NutritionData = {
+        v: 1,
+        source: prior?.source && prior.source !== 'manual' ? prior.source : 'manual',
+        fetchedAt: new Date().toISOString(),
+        serving: {
+          amount,
+          unit,
+          ...(text ? { text } : {})
+        },
+        ...(servings ? { servingsPerContainer: servings, servingsBasis: 'user' } : {}),
+        perServing,
+        ...(edited.length ? { edited } : {})
+      };
+      if (existing) {
+        await repository.applyNutrition(existing.id, nutrition, true);
+        if (existing.barcode) {
+          await repository.cacheNutritionCorrection(
+            existing.barcode,
+            nutrition,
+            existing.name,
+            existing.category
+          );
+        }
+        scheduleSync();
+        await reload();
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      } else {
+        scannedNutrition = nutrition;
+        scannedServingsBasis = 'user';
+        showItemDialog();
+      }
+      state.notice = 'Nutrition has been saved.';
+    } catch (error) {
+      showError(error);
+    }
+    return;
+  }
   if (!(event.target instanceof HTMLFormElement) || event.target.id !== 'item-form') return;
   event.preventDefault();
   try {
@@ -857,9 +994,18 @@ app.addEventListener('change', async (event) => {
   } else if (target instanceof HTMLInputElement && target.id === 'expired-filter') {
     state.expiredOnly = target.checked;
     render();
+  } else if (target instanceof HTMLInputElement && target.id === 'missing-nutrition-filter') {
+    state.missingNutrition = target.checked;
+    render();
   } else if (target.id === 'category-filter') {
     state.category = target.value;
     render();
+  } else if (target.id === 'nutrition-metric') {
+    if (target.value === 'calories' || target.value === 'protein'
+      || target.value === 'carbs' || target.value === 'fat') {
+      state.nutritionMetric = target.value;
+      render();
+    }
   } else if (target.id === 'sort-items') {
     state.sort = target.value;
     state.items.sort((first, second) => {
