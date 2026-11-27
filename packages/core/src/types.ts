@@ -13,6 +13,30 @@ export interface FoodItemInput {
   updatedAt?: string;
 }
 
+export type NutrientKey =
+  | 'calories' | 'protein' | 'totalFat' | 'saturatedFat' | 'transFat'
+  | 'polyunsaturatedFat' | 'monounsaturatedFat' | 'cholesterol' | 'totalCarbs'
+  | 'fiber' | 'totalSugars' | 'addedSugars' | 'sugarAlcohol' | 'sodium'
+  | 'vitaminA' | 'vitaminC' | 'vitaminD' | 'vitaminE' | 'vitaminK'
+  | 'thiamin' | 'riboflavin' | 'niacin' | 'pantothenicAcid' | 'vitaminB6'
+  | 'biotin' | 'folate' | 'vitaminB12' | 'choline' | 'calcium' | 'iron'
+  | 'phosphorus' | 'iodine' | 'magnesium' | 'zinc' | 'selenium'
+  | 'copper' | 'manganese' | 'chromium' | 'molybdenum' | 'potassium'
+  | 'chloride' | 'caffeine' | 'alcohol' | 'omega3';
+
+export interface NutritionData {
+  v: 1;
+  source: 'usda' | 'off' | 'manual';
+  sourceId?: string;
+  fetchedAt: string;
+  serving: { amount: number; unit: 'g' | 'ml' | 'other'; gramWeight?: number; text?: string };
+  servingsPerContainer?: number;
+  servingsBasis?: 'label' | 'computed' | 'user';
+  netWeight?: { amount: number; unit: 'g' | 'ml' };
+  perServing: Partial<Record<NutrientKey, number>>;
+  edited?: NutrientKey[];
+}
+
 export interface FoodItem extends Required<Omit<FoodItemInput, 'notifyWindow'>> {
   notifyWindow?: number;
   deletedAt?: string;
@@ -22,6 +46,9 @@ export interface FoodItem extends Required<Omit<FoodItemInput, 'notifyWindow'>> 
   expiresAt?: number;
   expirationPk?: 'ITEM';
   expirationSk?: string;
+  barcode?: string;
+  nutrition?: NutritionData;
+  nutritionPending?: boolean;
 }
 
 export interface CsvError {

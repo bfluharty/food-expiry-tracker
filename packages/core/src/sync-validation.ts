@@ -1,4 +1,6 @@
 import { isValidIsoDate } from './dates.js';
+import { canonicalBarcode } from './barcode.js';
+import { nutritionValidationError } from './nutrition-validation.js';
 import { FOOD_CATEGORIES, type SyncRequest } from './types.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -50,6 +52,18 @@ export function syncRequestError(value: unknown): string | undefined {
     if (item.deletedAt !== undefined
       && (typeof item.deletedAt !== 'string' || !Number.isFinite(Date.parse(item.deletedAt)))) {
       return `${prefix} must have a valid deletion timestamp.`;
+    }
+    if (item.barcode !== undefined) {
+      if (typeof item.barcode !== 'string' || canonicalBarcode(item.barcode) !== item.barcode) {
+        return `${prefix} must have a canonical barcode.`;
+      }
+    }
+    if (item.nutrition !== undefined) {
+      const nutritionError = nutritionValidationError(item.nutrition);
+      if (nutritionError) return `${prefix} has invalid nutrition: ${nutritionError}`;
+    }
+    if (item.nutritionPending !== undefined && typeof item.nutritionPending !== 'boolean') {
+      return `${prefix} nutritionPending must be a boolean.`;
     }
   }
   return undefined;
