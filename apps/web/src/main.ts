@@ -72,6 +72,7 @@ const state: {
   entries: LogEntry[];
   nutritionDate: string;
   historyDays?: 7 | 30;
+  trendKey?: NutrientKey;
   showArchived: boolean;
   category: string;
   sort: string;
@@ -326,11 +327,23 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
   const rows = dates.map((date) => state.entries.filter((entry) => entry.date === date));
   const summary = averages(rows);
   const keys = NUTRIENT_REGISTRY.map((entry) => entry.key).filter(tracked);
-  const trendKey = keys[0];
-  const values = trendKey ? rows.map((row) => dayTotals(row)[trendKey] ?? 0) : [];
-  const maximum = Math.max(1, ...values, trendKey && profile.targets[trendKey] !== undefined ? profile.targets[trendKey]! : 0);
-  const points = values.map((value, index) => `${values.length === 1 ? 0 : index / (values.length - 1) * 100},${100 - value / maximum * 100}`).join(' ');
-  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="sync-buttons"><button class="button secondary" data-action="history-7">7 days</button><button class="button secondary" data-action="history-30">30 days</button></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}</span></div>`; }).join('')}${trendKey ? `<svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendKey} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/></svg>` : ''}</section>`;
+  const trendKey = state.trendKey && keys.includes(state.trendKey) ? state.trendKey : keys[0];
+  const trendEntry = trendKey ? NUTRIENT_REGISTRY.find((entry) => entry.key === trendKey) : undefined;
+  const values = trendKey ? rows.map((row) => dayTotals(row)[trendKey]) : [];
+  const goal = trendKey ? profile.targets[trendKey] : undefined;
+  const maximum = Math.max(1, ...values.filter((value): value is number => value !== undefined), goal ?? 0);
+  const points = values.map((value, index) => {
+    const x = values.length === 1 ? 50 : index / (values.length - 1) * 100;
+    const y = value === undefined ? 100 : 100 - value / maximum * 100;
+    return `${x},${y}`;
+  }).join(' ');
+  const goalLine = goal !== undefined ? `<line x1="0" x2="100" y1="${100 - goal / maximum * 100}" y2="${100 - goal / maximum * 100}" stroke="currentColor" stroke-dasharray="4 3" opacity=".5"/>` : '';
+  const trendOptions = keys.map((key) => {
+    const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
+    return `<option value="${key}" ${key === trendKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
+  }).join('');
+  const dayButtons = dates.map((date) => `<button type="button" class="button secondary history-day" data-action="history-day" data-date="${date}">${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00'))}</button>`).join('');
+  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="sync-buttons"><button class="button secondary" data-action="history-7">7 days</button><button class="button secondary" data-action="history-30">30 days</button></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = nutrientClass[key]; const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select><svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendEntry.label} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/>${goalLine}</svg><div class="history-days">${dayButtons}</div>` : ''}</section>`;
 }
 
 function renderSettings(lastSync: string | null, stale: boolean): string {
@@ -656,7 +669,7 @@ function showGoalsDialog(profile?: Profile): void {
     if (kind === 'monitor') return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>Monitor · ${entry.unit}</small></span><input type="checkbox" name="monitor-${key}" ${profile?.monitored.includes(key) ? 'checked' : ''} /></label>`;
     return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>${kind === 'target' ? 'Target' : 'Limit'} · ${entry.unit}</small></span><input class="text-field" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Not tracked" /></label>`;
   };
-  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Goals and monitoring' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${profile ? '' : '<label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" required /></label>'}<p class="settings-copy">Blank targets stay hidden from Nutrition. Monitor nutrients are awareness-only.</p>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
+  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Goals and monitoring' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Blank targets stay hidden from Nutrition. Monitor nutrients are awareness-only.</p>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
   dialog.showModal();
 }
 
@@ -857,6 +870,14 @@ app.addEventListener('click', async (event) => {
       state.historyDays = 7; render(); return;
     } else if (action === 'history-30') {
       state.historyDays = 30; render(); return;
+    } else if (action === 'history-day') {
+      const date = button.dataset.date;
+      if (date && isValidIsoDate(date) && date <= today()) {
+        state.nutritionDate = date;
+        state.historyDays = undefined;
+        render();
+      }
+      return;
     } else if (action === 'toggle-archived') {
       state.showArchived = !state.showArchived; render(); return;
     } else if (action === 'restore-profile' && id) {
@@ -1145,7 +1166,7 @@ app.addEventListener('submit', async (event) => {
     try {
       const form = event.target;
       const existing = state.profile;
-      const name = existing?.name ?? String(new FormData(form).get('profile-name') ?? '').trim();
+      const name = String(new FormData(form).get('profile-name') ?? '').trim();
       if (!name || name.length > 60 || state.profiles.some((profile) => profile.id !== existing?.id && profile.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)) throw new Error('Enter a unique profile name of 1–60 characters.');
       const targets: Profile['targets'] = {}; const monitored: NutrientKey[] = [];
       for (const entry of NUTRIENT_REGISTRY) {
@@ -1298,6 +1319,13 @@ app.addEventListener('submit', async (event) => {
 app.addEventListener('change', async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  if (target instanceof HTMLSelectElement && target.id === 'history-trend-key') {
+    if (NUTRIENT_REGISTRY.some((entry) => entry.key === target.value)) {
+      state.trendKey = target.value as NutrientKey;
+      render();
+    }
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === 'log-food-search') {
     showLogDialog(target.value);
     return;
@@ -1443,7 +1471,7 @@ async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
   const invalid = nutritionSyncRequestError(request); if (invalid) throw new Error(`Cannot sync nutrition data: ${invalid}`);
   const response = await fetch(`${endpoint.toString().replace(/\/+$/, '')}/nutrition-sync`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret }, body: JSON.stringify(request) });
   if (!response.ok) throw new Error(`Nutrition sync failed (${response.status}).`);
-  const result = await response.json() as { changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] }; cursors: { profiles: string; foods: string; logs: Record<string, string> }; purges?: Record<string, boolean> };
+  const result = await response.json() as { changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] }; cursors: { profiles: string; foods: string; logs: Record<string, string> }; purges?: Record<string, boolean>; hasMore?: { profiles: boolean; foods: boolean; logs: Record<string, boolean> } };
   for (const profile of result.changes.profiles) await repository.applyRemoteProfile(profile);
   for (const food of result.changes.foods) await repository.applyRemoteFood(food);
   for (const log of result.changes.logs) await repository.applyRemoteLogEntry(log);
@@ -1451,6 +1479,9 @@ async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
   localStorage.setItem('food-expiry.nutrition-cursor.foods', result.cursors.foods);
   for (const [profileId, cursor] of Object.entries(result.cursors.logs)) localStorage.setItem(`food-expiry.nutrition-cursor.logs.${profileId}`, cursor);
   if (result.purges) localStorage.setItem('food-expiry.nutrition-purges', JSON.stringify(purgeProfileIds.filter((id) => !result.purges?.[id])));
+  if (result.hasMore?.profiles || result.hasMore?.foods || Object.values(result.hasMore?.logs ?? {}).some(Boolean)) {
+    await syncNutrition(endpoint, secret);
+  }
 }
 
 function scheduleSync(): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogFoodFromItem, dataCoverage, dayTotals, foodIdFor, status } from '../packages/core/src/index.js';
+import { averages, catalogFoodFromItem, dataCoverage, dayTotals, foodIdFor, scaleEntryTotals, status } from '../packages/core/src/index.js';
 import type { FoodItem, LogEntry, Profile } from '../packages/core/src/types.js';
 
 const profile: Profile = { id: crypto.randomUUID(), name: 'Alex', targets: { calories: 2000, sodium: 2300 }, monitored: ['caffeine'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
@@ -26,5 +26,15 @@ describe('nutrition tracking core', () => {
     expect(foodIdFor(item)).toBe(foodIdFor({ ...item, name: 'oats' }));
     expect(catalogFoodFromItem(item)).toBeDefined();
     expect(catalogFoodFromItem({ ...item, category: 'Medicine' })).toBeUndefined();
+  });
+
+  it('scales existing entry totals without inventing missing nutrients', () => {
+    const scaled = scaleEntryTotals({ ...entry, servings: 2, totals: { calories: 200, protein: 10 } }, 5);
+    expect(scaled).toEqual({ calories: 500, protein: 25 });
+  });
+
+  it('averages only days that contain entries', () => {
+    const result = averages([[entry], [], [{ ...entry, totals: { calories: 300 } }]]);
+    expect(result).toEqual({ totals: { calories: 200, sodium: 50 }, included: 2, total: 3 });
   });
 });

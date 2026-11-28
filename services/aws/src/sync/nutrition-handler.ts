@@ -24,12 +24,17 @@ export async function nutritionHandler(event: LambdaFunctionURLEvent): Promise<L
     await saveAll(body.changes.foods, 'FOOD', (record) => record.id, changed.foods);
     for (const record of body.changes.logs) await saveLog(record, changed.logs);
     const purges = Object.fromEntries(await Promise.all((body.purgeProfileIds ?? []).map(async (profileId) => [profileId, await purgeLogs(profileId)] as const)));
-    const profilesMore = await pull('PROFILE', body.cursors.profiles, changed.profiles);
-    const foodsMore = await pull('FOOD', body.cursors.foods, changed.foods);
+    const profilesPull = await pull('PROFILE', body.cursors.profiles, changed.profiles);
+    const foodsPull = await pull('FOOD', body.cursors.foods, changed.foods);
     const logsMore: Record<string, boolean> = {};
-    for (const profileId of body.pullLogsFor) logsMore[profileId] = await pull(`LOG#${profileId}`, body.cursors.logs?.[profileId], changed.logs);
+    const logCursors: Record<string, string> = {};
+    for (const profileId of body.pullLogsFor) {
+      const pulled = await pull(`LOG#${profileId}`, body.cursors.logs?.[profileId], changed.logs);
+      logsMore[profileId] = pulled.hasMore;
+      logCursors[profileId] = pulled.cursor;
+    }
     const now = new Date().toISOString();
-    return reply(200, { changes: changed, cursors: { profiles: now, foods: now, logs: Object.fromEntries(body.pullLogsFor.map((id) => [id, now])) }, hasMore: { profiles: profilesMore, foods: foodsMore, logs: logsMore }, purges });
+    return reply(200, { changes: changed, cursors: { profiles: profilesPull.cursor, foods: foodsPull.cursor, logs: logCursors }, hasMore: { profiles: profilesPull.hasMore, foods: foodsPull.hasMore, logs: logsMore }, purges });
   } catch (error) { console.error('Nutrition sync failed', error); return reply(500, { error: 'Internal server error' }); }
 }
 
@@ -64,11 +69,13 @@ async function purgeLogs(profileId: string): Promise<boolean> {
   if (items.length) await client.send(new BatchWriteCommand({ RequestItems: { [tableName]: items.map((item) => ({ DeleteRequest: { Key: { pk: item.pk, sk: item.sk } } })) } }));
   return !result.LastEvaluatedKey && items.length < 20;
 }
-async function pull<T extends Profile | CatalogFood | LogEntry>(pk: string, cursor: string | undefined, output: T[]): Promise<boolean> {
+async function pull<T extends Profile | CatalogFood | LogEntry>(pk: string, cursor: string | undefined, output: T[]): Promise<{ hasMore: boolean; cursor: string }> {
   const floor = new Date(Math.max(0, (cursor ? Date.parse(cursor) : 0) - overlap)).toISOString();
   const result = await client.send(new QueryCommand({ TableName: tableName, IndexName: 'ByUpdated', KeyConditionExpression: 'pk = :pk AND serverUpdatedAt > :floor', ExpressionAttributeValues: { ':pk': pk, ':floor': floor }, Limit: 200 }));
-  for (const record of result.Items ?? []) output.push(strip(record as Stored) as T);
-  return Boolean(result.LastEvaluatedKey);
+  const records = result.Items ?? [];
+  for (const record of records) output.push(strip(record as Stored) as T);
+  const newest = records.map((record) => record.serverUpdatedAt).filter((value): value is string => typeof value === 'string').sort().at(-1);
+  return { hasMore: Boolean(result.LastEvaluatedKey), cursor: newest ?? cursor ?? new Date(0).toISOString() };
 }
 function strip({ pk: _pk, sk: _sk, expiresAt: _expiresAt, ...record }: Stored): Profile | CatalogFood | LogEntry { return record; }
 function header(event: LambdaFunctionURLEvent, name: string): string | undefined { return Object.entries(event.headers).find(([key]) => key.toLowerCase() === name)?.[1]; }
