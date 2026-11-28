@@ -19,6 +19,9 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Resolve barcode nutrition through USDA FoodData Central and Open Food Facts.
 - Store per-serving nutrition on pantry items and report macro/micronutrient inventory totals.
 - Edit nutrition manually, track incomplete/pending items, and reuse corrected products across devices.
+- Track named household profiles, nutrient goals, daily food logs, and 7/30-day nutrition history.
+- Keep a household-wide catalog of pantry foods with nutrition independently of pantry quantities.
+- Export and import nutrition profiles, catalog foods, and log entries as a JSON backup.
 - Post an 08:00 America/New_York Slack digest of items in their effective notification window.
 - Keep the legacy unauthenticated CSV upload Function URL as an alternative server-side write path.
 
@@ -48,6 +51,9 @@ DynamoDB table FoodItemsV2
   - stable UUID item ID as partition key
   - ExpirationIndex GSI for Slack expiration queries
   - deletion tombstones and 90-day TTL cleanup
+NutritionDataV1
+  - PROFILE/<profileId>, FOOD/<foodId>, and LOG#<profileId>/<date>#<entryId> records
+  - ByUpdated GSI supports incremental nutrition sync
 
 EventBridge Scheduler -> Notify Lambda -> SSM Slack webhook -> Slack digest
 CSV Function URL -> Upload Lambda -> DynamoDB
@@ -76,7 +82,7 @@ packages/core/src/
 
 apps/web/
   src/main.ts          PWA UI, interactions, local state, and sync orchestration
-  src/repository.ts    IndexedDB v3 schema, CRUD, products cache, and migration
+  src/repository.ts    IndexedDB v4 schema, pantry CRUD, nutrition stores, and migration
   src/resolver.ts      Existing-item/cache/Lambda barcode resolution
   src/scanner.ts       Lazy native/ZXing camera, photo, and manual scanner
   src/nutrition-ocr.ts Lazy Tesseract.js OCR and nutrition-label value parsing
@@ -150,7 +156,7 @@ TypeScript is strict and targets ES2022 with NodeNext module resolution.
 
 ## PWA behavior
 
-The app uses IndexedDB database `food-expiry`, database version 3, and object stores `items` and `products`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Item identity in local storage and AWS remains the UUID `id`.
+The app uses IndexedDB database `food-expiry`, database version 4. It stores pantry `items` and `products` plus nutrition `profiles`, `foods`, and `logEntries`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Nutrition profiles and log entries use UUID IDs; catalog foods use deterministic barcode or name/category IDs.
 
 Local writes:
 
@@ -179,6 +185,14 @@ Production service-worker behavior:
 - A waiting update is announced in the UI; **Restart to update** asks the worker to activate and reload.
 
 Browser persistence is not guaranteed. The Settings screen can request `navigator.storage.persist()`, but site-data deletion or browser eviction can still remove IndexedDB state. Export a CSV backup for important local-only data.
+
+## Nutrition storage and sync
+
+Nutrition tracking uses the separate `NutritionDataV1` DynamoDB table and the `/nutrition-sync` route on the existing sync Lambda. Profiles and catalog foods are household-wide; log entries are scoped by profile and sync cursor. Local writes remain in IndexedDB and are queued with `syncPending` until nutrition sync succeeds.
+
+Log history is retained indefinitely by default. The server constant `LOG_RETENTION_MONTHS` defaults to `0`; set it above `0` to expire old log records through DynamoDB TTL. At 10 entries per day across 4 profiles, about a year of history is roughly 9 MB, so the retention setting is optional rather than a free-tier necessity.
+
+Provisioned DynamoDB capacity is allocated across the existing pantry tables and nutrition table as documented in `template.yaml`: 22 RCU and 20 WCU total. Capacity changes should be deployed carefully because DynamoDB applies daily provisioned-capacity decrease limits.
 
 ## CSV format
 

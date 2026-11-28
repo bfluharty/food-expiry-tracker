@@ -15,6 +15,7 @@ import {
   dayTotals,
   dataCoverage,
   logTotals,
+  scaleEntryTotals,
   averages,
   nutrientClass,
   nutrientGroups,
@@ -71,6 +72,7 @@ const state: {
   entries: LogEntry[];
   nutritionDate: string;
   historyDays?: 7 | 30;
+  showArchived: boolean;
   category: string;
   sort: string;
   expiringOnly: boolean;
@@ -94,6 +96,7 @@ const state: {
   expiringOnly: false,
   expiredOnly: false,
   search: '',
+  showArchived: false,
   updateAvailable: false,
   syncStatus: 'Not configured',
   syncing: false,
@@ -135,7 +138,8 @@ function soonItems(): FoodItem[] {
 
 function render(): void {
   if (!state.profile) {
-    app!.innerHTML = `<main class="page profile-picker"><section class="card"><p class="eyebrow">NUTRITION TRACKING</p><h1>Who's using Pantry?</h1><p class="settings-copy">Choose your profile to track food and daily goals on this device.</p>${state.profiles.length ? `<div class="profile-list">${state.profiles.map((profile) => `<button class="button secondary" data-action="select-profile" data-id="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</button>`).join('')}</div>` : '<p class="empty-note">Create the first profile to begin.</p>'}<button class="button primary" data-action="create-profile">Create new</button></section><dialog id="item-dialog"></dialog></main>`;
+    const selectable = state.profiles.filter((profile) => !profile.archivedAt && !profile.deletedAt);
+    app!.innerHTML = `<main class="page profile-picker"><section class="card"><p class="eyebrow">NUTRITION TRACKING</p><h1>Who's using Pantry?</h1><p class="settings-copy">Choose your profile to track food and daily goals on this device.</p>${selectable.length ? `<div class="profile-list">${selectable.map((profile) => `<button class="button secondary" data-action="select-profile" data-id="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</button>`).join('')}</div>` : '<p class="empty-note">Create the first profile to begin.</p>'}<button class="button primary" data-action="create-profile">Create new</button>${!localStorage.getItem(settingKeys.endpoint) ? '<button class="text-button" data-action="open-sync-settings">Connect sync to pull profiles</button>' : ''}</section><dialog id="item-dialog"></dialog></main>`;
     return;
   }
   const active = activeItems();
@@ -313,7 +317,7 @@ function renderNutrition(): string {
     const keys = group.keys.filter(tracked);
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
   }).join('');
-  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><strong>${escapeHtml(entry.foodName)}</strong><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>${renderHistory(profile, tracked)}`;
+  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><strong>${escapeHtml(entry.foodName)}</strong><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><button class="text-button" data-action="edit-log" data-id="${entry.id}">Edit</button><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>${renderHistory(profile, tracked)}`;
 }
 
 function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean): string {
@@ -332,9 +336,13 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
 function renderSettings(lastSync: string | null, stale: boolean): string {
   const endpoint = localStorage.getItem(settingKeys.endpoint) ?? '';
   const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
+  const archivedProfiles = state.profiles.filter((profile) => profile.archivedAt && !profile.deletedAt);
+  const archivedHtml = state.showArchived && archivedProfiles.length
+    ? `<div class="profile-list">${archivedProfiles.map((profile) => `<div class="nutrition-row"><strong>${escapeHtml(profile.name)}</strong><button class="text-button" data-action="restore-profile" data-id="${profile.id}">Restore</button></div>`).join('')}</div>`
+    : state.showArchived ? '<p class="empty-note">No archived profiles.</p>' : '';
   return `
     ${stale ? '<div class="notice warning">Your pantry has not synced in over a day. Open this page while online to catch up.</div>' : ''}
-    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button><button class="button danger" data-action="archive-profile">Archive</button><button class="button danger" data-action="delete-profile">Delete permanently</button></div></section>
+    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button><button class="button danger" data-action="archive-profile">Archive</button><button class="button danger" data-action="delete-profile">Delete permanently</button><button class="button secondary" data-action="toggle-archived">${state.showArchived ? 'Hide archived' : 'Show archived'}</button></div>${archivedHtml}</section>
     <section class="card settings-card">
       <div class="section-title"><div><p class="eyebrow">EXPIRATION ALERTS</p><h2>When should I be alerted?</h2></div><span class="section-icon">◷</span></div>
       <p class="settings-copy">Set the default number of days before expiration. Individual food items can override this.</p>
@@ -630,7 +638,7 @@ function formInput(form: HTMLFormElement): FoodItemInput {
 
 async function reload(): Promise<void> {
   state.items = await repository.list(true);
-  state.profiles = await repository.listProfiles();
+  state.profiles = await repository.listProfiles(true);
   const selected = localStorage.getItem('currentProfileId');
   state.profile = selected ? await repository.getProfile(selected) : undefined;
   if (state.profile?.archivedAt || state.profile?.deletedAt) state.profile = undefined;
@@ -649,6 +657,35 @@ function showGoalsDialog(profile?: Profile): void {
     return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>${kind === 'target' ? 'Target' : 'Limit'} · ${entry.unit}</small></span><input class="text-field" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Not tracked" /></label>`;
   };
   dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Goals and monitoring' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${profile ? '' : '<label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" required /></label>'}<p class="settings-copy">Blank targets stay hidden from Nutrition. Monitor nutrients are awareness-only.</p>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
+  dialog.showModal();
+}
+
+function showLogDialog(search = ''): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  const needle = search.trim().toLowerCase();
+  const recentIds = [...new Map(state.entries
+    .filter((entry) => !entry.deletedAt && entry.profileId === state.profile?.id)
+    .sort((a, b) => b.loggedAt.localeCompare(a.loggedAt))
+    .map((entry) => [entry.foodId, entry])).keys()];
+  const recent = recentIds.map((foodId) => state.foods.find((food) => food.id === foodId)).filter((food): food is CatalogFood => Boolean(food)).slice(0, 20);
+  const foods = state.foods.filter((food) => !needle || food.name.toLowerCase().includes(needle));
+  const rows = (foodsToShow: CatalogFood[]) => foodsToShow.length
+    ? foodsToShow.map((food) => `<button type="button" class="nutrition-row log-food-row" data-action="log-select-food" data-id="${food.id}"><strong>${escapeHtml(food.name)}</strong><span>${escapeHtml(food.category ?? 'Catalog food')} →</span></button>`).join('')
+    : '<p class="empty-note">No matching catalog foods.</p>';
+  dialog.innerHTML = `<section class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">LOG FOOD</p><h2>Choose from your catalog</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label" for="log-food-search">Search catalog</label><input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" />${!needle && recent.length ? `<h3>Recent</h3>${rows(recent)}<h3>All foods</h3>` : ''}<div id="log-food-results">${rows(foods)}</div></section>`;
+  dialog.showModal();
+}
+
+function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  const name = entry?.foodName ?? food?.name ?? '';
+  const servings = entry?.servings ?? 1;
+  const totals = entry?.totals ?? (food ? logTotals(food, servings) : {});
+  const servingText = food?.nutrition.serving.text
+    ?? (food ? `${food.nutrition.serving.amount} ${food.nutrition.serving.unit}` : '');
+  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${entry?.date ?? state.nutritionDate}" ${entry ? 'disabled' : ''}/><div class="nutrition-label-heading"><span>Preview</span><strong id="log-preview">${totals.calories === undefined ? '—' : `${Math.round(totals.calories)} kcal`} · ${totals.protein === undefined ? '—' : `${totals.protein.toFixed(1)} g protein`} · ${totals.totalCarbs === undefined ? '—' : `${totals.totalCarbs.toFixed(1)} g carbs`} · ${totals.totalFat === undefined ? '—' : `${totals.totalFat.toFixed(1)} g fat`}</strong></div><input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
   dialog.showModal();
 }
 
@@ -779,6 +816,13 @@ async function syncNow(): Promise<void> {
 app.addEventListener('click', async (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  const chip = target.closest<HTMLElement>('[data-servings]');
+  if (chip) {
+    const input = document.querySelector<HTMLInputElement>('#log-servings');
+    if (input) input.value = chip.dataset.servings ?? '1';
+    input?.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
   const button = target.closest<HTMLElement>('[data-action], [data-tab]');
   if (!button) return;
   const tab = button.dataset.tab as typeof state.tab | undefined;
@@ -813,18 +857,25 @@ app.addEventListener('click', async (event) => {
       state.historyDays = 7; render(); return;
     } else if (action === 'history-30') {
       state.historyDays = 30; render(); return;
+    } else if (action === 'toggle-archived') {
+      state.showArchived = !state.showArchived; render(); return;
+    } else if (action === 'restore-profile' && id) {
+      const profile = await repository.getProfile(id); if (!profile) return;
+      await repository.saveProfile({ ...profile, archivedAt: undefined, updatedAt: new Date().toISOString() });
+      await reload(); state.notice = `${profile.name} was restored.`; render(); scheduleSync(); return;
+    } else if (action === 'open-sync-settings') {
+      window.location.hash = 'sync';
+      window.prompt('Enter sync settings from the Settings page after creating or selecting a profile.');
+      return;
     } else if (action === 'log-food') {
       if (!state.foods.length) throw new Error('Foods appear after you add nutrition to pantry items.');
-      const choices = state.foods.map((food, index) => `${index + 1}. ${food.name}`).join('\n');
-      const pick = Number(window.prompt(`Choose a food:\n${choices}`)); const food = state.foods[pick - 1];
-      if (!food) return;
-      const servings = Number(window.prompt(`How many servings of ${food.name}?`, '1'));
-      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Math.round(servings * 100) !== servings * 100) throw new Error('Servings must be between 0 and 100 with at most two decimals.');
-      const entries = await repository.listLogEntries(state.profile!.id, state.nutritionDate);
-      if (entries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
-      const now = new Date().toISOString();
-      await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date: state.nutritionDate, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), loggedAt: now, updatedAt: now });
-      await reload(); return;
+      showLogDialog(); return;
+    } else if (action === 'log-select-food' && id) {
+      const food = state.foods.find((candidate) => candidate.id === id);
+      if (food) showLogEntryDialog(food); return;
+    } else if (action === 'edit-log' && id) {
+      const entry = state.entries.find((candidate) => candidate.id === id);
+      if (entry) showLogEntryDialog(undefined, entry); return;
     } else if (action === 'delete-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id); if (!entry) return;
       const now = new Date().toISOString(); await repository.saveLogEntry({ ...entry, deletedAt: now, updatedAt: now }); await reload(); return;
@@ -1059,6 +1110,36 @@ app.addEventListener('click', async (event) => {
 });
 
 app.addEventListener('submit', async (event) => {
+  if (event.target instanceof HTMLFormElement && (event.target.id === 'log-food-form' || event.target.id === 'edit-log-form')) {
+    event.preventDefault();
+    try {
+      const form = event.target;
+      const servings = Number((form.querySelector('#log-servings') as HTMLInputElement)?.value);
+      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Math.round(servings * 100) !== servings * 100) {
+        throw new Error('Servings must be between 0.01 and 100 with at most two decimals.');
+      }
+      if (event.target.id === 'edit-log-form') {
+        const id = (form.querySelector('#log-entry-id') as HTMLInputElement)?.value;
+        const entry = state.entries.find((candidate) => candidate.id === id);
+        if (!entry) throw new Error('The log entry no longer exists.');
+        const now = new Date().toISOString();
+        await repository.saveLogEntry({ ...entry, servings, totals: scaleEntryTotals(entry, servings), updatedAt: now });
+      } else {
+        const foodId = (form.querySelector('#log-food-id') as HTMLInputElement)?.value;
+        const food = state.foods.find((candidate) => candidate.id === foodId);
+        if (!food) throw new Error('The selected food is no longer in the catalog.');
+        const date = (form.querySelector('#log-date') as HTMLInputElement)?.value;
+        if (!date || date > today()) throw new Error('Choose a valid past or present date.');
+        const entries = await repository.listLogEntries(state.profile!.id, date);
+        if (entries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
+        const now = new Date().toISOString();
+        await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), loggedAt: now, updatedAt: now });
+      }
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      await reload(); scheduleSync();
+    } catch (error) { showError(error); }
+    return;
+  }
   if (event.target instanceof HTMLFormElement && event.target.id === 'goals-form') {
     event.preventDefault();
     try {
@@ -1217,6 +1298,10 @@ app.addEventListener('submit', async (event) => {
 app.addEventListener('change', async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  if (target instanceof HTMLInputElement && target.id === 'log-food-search') {
+    showLogDialog(target.value);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === 'nutrition-date') {
     if (isValidIsoDate(target.value) && target.value <= today()) { state.nutritionDate = target.value; render(); }
     return;
@@ -1278,6 +1363,20 @@ app.addEventListener('input', (event) => {
     const search = document.querySelector<HTMLInputElement>('#search');
     search?.focus();
     if (cursor !== null) search?.setSelectionRange(cursor, cursor);
+  } else if (target instanceof HTMLInputElement && target.id === 'log-servings') {
+    const servings = Number(target.value);
+    const foodId = (document.querySelector<HTMLInputElement>('#log-food-id')?.value);
+    const food = state.foods.find((candidate) => candidate.id === foodId);
+    const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
+    const entry = state.entries.find((candidate) => candidate.id === entryId);
+    let totals: Partial<Record<NutrientKey, number>> | undefined;
+    if (Number.isFinite(servings) && servings > 0) {
+      totals = entry ? scaleEntryTotals(entry, servings) : food ? logTotals(food, servings) : undefined;
+    }
+    const preview = document.querySelector<HTMLElement>('#log-preview');
+    if (preview) preview.textContent = totals
+      ? `${totals.calories === undefined ? '—' : `${Math.round(totals.calories)} kcal`} · ${totals.protein === undefined ? '—' : `${totals.protein.toFixed(1)} g protein`} · ${totals.totalCarbs === undefined ? '—' : `${totals.totalCarbs.toFixed(1)} g carbs`} · ${totals.totalFat === undefined ? '—' : `${totals.totalFat.toFixed(1)} g fat`}`
+      : '—';
   }
 });
 
