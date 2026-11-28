@@ -319,6 +319,21 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrition-row .text-button { justify-self: end; }
 .nutrition-entries { padding: 18px 20px 10px; }
 .nutrition-entries h2 { margin: 0 0 6px; }
+.history-dropdown-wrap { display: flex; justify-content: center; margin: 20px 0 0; }
+.history-range-open { margin: 0 0 12px; }
+.history-dropdown {
+  width: min(220px, 100%);
+  height: 44px;
+  border: 1px solid #dfe5dc;
+  border-radius: 9px;
+  background: #fff;
+  color: #3b574a;
+  padding: 0 38px 0 12px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
 .nutrition-entries .nutrition-row { grid-template-columns: minmax(90px, 1fr) auto auto; }
 .nutrition-entries .row-actions { display: flex; justify-content: flex-end; gap: 8px; opacity: 1; }
 .nutrition-group h3 { margin: 0 0 8px; font: 700 12px Manrope, sans-serif; color: #53685d; }

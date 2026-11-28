@@ -168,7 +168,7 @@ function render(): void {
         </button>` : ''}
       <div class="page-heading">
         <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : 'A little planning makes a lot of difference.'}</p></div>
-        ${state.tab !== 'settings' ? '<button class="button primary add-button" data-action="add">＋ <span>Add food</span></button>' : ''}
+        ${state.tab === 'dashboard' || state.tab === 'items' ? '<button class="button primary add-button" data-action="add">＋ <span>Add food</span></button>' : ''}
       </div>
       ${state.tab === 'dashboard' ? renderDashboard(active, expiring, expired) : ''}
       ${state.tab === 'items' ? renderItems(active) : ''}
@@ -177,7 +177,7 @@ function render(): void {
       <nav class="bottom-nav" aria-label="Main navigation">
         <button class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"><span>⌂</span>Overview</button>
         <button class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"><span>▤</span>My food</button>
-        <button class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"><span>◌</span>Nutrition</button>
+        <button class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"><span>♡</span>Nutrition</button>
         <button class="${state.tab === 'settings' ? 'selected' : ''}" data-tab="settings"><span>⚙</span>Settings</button>
       </nav>
     </section>
@@ -322,7 +322,10 @@ function renderNutrition(): string {
 }
 
 function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean): string {
-  const days = state.historyDays; if (!days) return '<section class="card"><button class="button secondary" data-action="show-history">View history</button></section>';
+  const days = state.historyDays;
+  if (!days) {
+    return `<div class="history-dropdown-wrap"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" selected>View history</option><option value="7">View 7-day history</option><option value="30">View 30-day history</option></select></div>`;
+  }
   const dates = Array.from({ length: days }, (_, index) => addDays(state.nutritionDate, index - days + 1));
   const rows = dates.map((date) => state.entries.filter((entry) => entry.date === date));
   const summary = averages(rows);
@@ -343,19 +346,15 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
     return `<option value="${key}" ${key === trendKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
   }).join('');
   const dayButtons = dates.map((date) => `<button type="button" class="button secondary history-day" data-action="history-day" data-date="${date}">${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00'))}</button>`).join('');
-  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="sync-buttons"><button class="button secondary" data-action="history-7">7 days</button><button class="button secondary" data-action="history-30">30 days</button></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = nutrientClass[key]; const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select><svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendEntry.label} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/>${goalLine}</svg><div class="history-days">${dayButtons}</div>` : ''}</section>`;
+  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = nutrientClass[key]; const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select><svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendEntry.label} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/>${goalLine}</svg><div class="history-days">${dayButtons}</div>` : ''}</section>`;
 }
 
 function renderSettings(lastSync: string | null, stale: boolean): string {
   const endpoint = localStorage.getItem(settingKeys.endpoint) ?? '';
   const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
-  const archivedProfiles = state.profiles.filter((profile) => profile.archivedAt && !profile.deletedAt);
-  const archivedHtml = state.showArchived && archivedProfiles.length
-    ? `<div class="profile-list">${archivedProfiles.map((profile) => `<div class="nutrition-row"><strong>${escapeHtml(profile.name)}</strong><button class="text-button" data-action="restore-profile" data-id="${profile.id}">Restore</button></div>`).join('')}</div>`
-    : state.showArchived ? '<p class="empty-note">No archived profiles.</p>' : '';
   return `
     ${stale ? '<div class="notice warning">Your pantry has not synced in over a day. Open this page while online to catch up.</div>' : ''}
-    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button><button class="button danger" data-action="archive-profile">Archive</button><button class="button danger" data-action="delete-profile">Delete permanently</button><button class="button secondary" data-action="toggle-archived">${state.showArchived ? 'Hide archived' : 'Show archived'}</button></div>${archivedHtml}</section>
+    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button></div></section>
     <section class="card settings-card">
       <div class="section-title"><div><p class="eyebrow">EXPIRATION ALERTS</p><h2>When should I be alerted?</h2></div><span class="section-icon">◷</span></div>
       <p class="settings-copy">Set the default number of days before expiration. Individual food items can override this.</p>
@@ -1350,6 +1349,16 @@ app.addEventListener('submit', async (event) => {
 app.addEventListener('change', async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  if (target instanceof HTMLSelectElement && target.id === 'history-range') {
+    if (target.value === '7' || target.value === '30') {
+      state.historyDays = Number(target.value) as 7 | 30;
+      render();
+    } else if (target.value === '') {
+      state.historyDays = undefined;
+      render();
+    }
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.id === 'history-trend-key') {
     if (NUTRIENT_REGISTRY.some((entry) => entry.key === target.value)) {
       state.trendKey = target.value as NutrientKey;
