@@ -639,6 +639,19 @@ async function reload(): Promise<void> {
   render();
 }
 
+function showGoalsDialog(profile?: Profile): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  const row = (key: NutrientKey): string => {
+    const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
+    const kind = nutrientClass[key]!;
+    if (kind === 'monitor') return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>Monitor · ${entry.unit}</small></span><input type="checkbox" name="monitor-${key}" ${profile?.monitored.includes(key) ? 'checked' : ''} /></label>`;
+    return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>${kind === 'target' ? 'Target' : 'Limit'} · ${entry.unit}</small></span><input class="text-field" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Not tracked" /></label>`;
+  };
+  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Goals and monitoring' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${profile ? '' : '<label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" required /></label>'}<p class="settings-copy">Blank targets stay hidden from Nutrition. Monitor nutrients are awareness-only.</p>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
+  dialog.showModal();
+}
+
 function flash(message: string): void {
   const toast = document.querySelector<HTMLElement>('#toast');
   if (!toast) return;
@@ -785,11 +798,7 @@ app.addEventListener('click', async (event) => {
       if (!profile || profile.archivedAt || profile.deletedAt) throw new Error('That profile is unavailable.');
       localStorage.setItem('currentProfileId', id); state.profile = profile; await reload(); return;
     } else if (action === 'create-profile') {
-      const name = window.prompt('Name for this profile (1–60 characters):')?.trim();
-      if (!name) return;
-      if (name.length > 60 || state.profiles.some((profile) => profile.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)) throw new Error('Enter a unique profile name of 60 characters or fewer.');
-      const now = new Date().toISOString(); const profile: Profile = { id: crypto.randomUUID(), name, targets: {}, monitored: [], createdAt: now, updatedAt: now };
-      await repository.saveProfile(profile); localStorage.setItem('currentProfileId', profile.id); state.profile = profile; await reload(); return;
+      showGoalsDialog(); return;
     } else if (action === 'nutrition-prev') {
       state.nutritionDate = addDays(state.nutritionDate, -1); render(); return;
     } else if (action === 'nutrition-next') {
@@ -834,20 +843,7 @@ app.addEventListener('click', async (event) => {
       localStorage.setItem('food-expiry.nutrition-purges', JSON.stringify([...queued]));
       localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); scheduleSync(); return;
     } else if (action === 'edit-goals') {
-      if (!state.profile) return;
-      const keyText = window.prompt(`Enter a nutrient key to set (for example calories).\nAvailable: ${NUTRIENT_REGISTRY.filter((entry) => nutrientClass[entry.key]).map((entry) => entry.key).join(', ')}`)?.trim() as NutrientKey | undefined;
-      if (!keyText || !NUTRIENT_REGISTRY.some((entry) => entry.key === keyText) || !nutrientClass[keyText]) throw new Error('Choose a listed nutrient key.');
-      const kind = nutrientClass[keyText];
-      if (kind === 'monitor') {
-        const monitored = state.profile.monitored.includes(keyText) ? state.profile.monitored.filter((key) => key !== keyText) : [...state.profile.monitored, keyText];
-        await repository.saveProfile({ ...state.profile, monitored, updatedAt: new Date().toISOString() });
-      } else {
-        const value = window.prompt(`Set ${keyText} ${kind} (blank removes it):`, state.profile.targets[keyText]?.toString() ?? '');
-        const targets = { ...state.profile.targets };
-        if (!value?.trim()) delete targets[keyText]; else { const number = Number(value); if (!Number.isFinite(number) || number < 0 || number > 1_000_000) throw new Error('Goal must be between 0 and 1,000,000.'); targets[keyText] = number; }
-        await repository.saveProfile({ ...state.profile, targets, updatedAt: new Date().toISOString() });
-      }
-      await reload(); return;
+      if (state.profile) showGoalsDialog(state.profile); return;
     } else if (action === 'settings') state.tab = 'settings';
     else if (action === 'add') {
       pendingItemDraft = undefined;
@@ -1063,6 +1059,29 @@ app.addEventListener('click', async (event) => {
 });
 
 app.addEventListener('submit', async (event) => {
+  if (event.target instanceof HTMLFormElement && event.target.id === 'goals-form') {
+    event.preventDefault();
+    try {
+      const form = event.target;
+      const existing = state.profile;
+      const name = existing?.name ?? String(new FormData(form).get('profile-name') ?? '').trim();
+      if (!name || name.length > 60 || state.profiles.some((profile) => profile.id !== existing?.id && profile.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)) throw new Error('Enter a unique profile name of 1–60 characters.');
+      const targets: Profile['targets'] = {}; const monitored: NutrientKey[] = [];
+      for (const entry of NUTRIENT_REGISTRY) {
+        const kind = nutrientClass[entry.key]; if (!kind) continue;
+        if (kind === 'monitor') { if ((form.elements.namedItem(`monitor-${entry.key}`) as HTMLInputElement | null)?.checked) monitored.push(entry.key); continue; }
+        const raw = (form.elements.namedItem(`target-${entry.key}`) as HTMLInputElement | null)?.value.trim() ?? '';
+        if (!raw) continue; const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0 || value > 1_000_000) throw new Error(`${entry.label} must be between 0 and 1,000,000.`);
+        targets[entry.key] = value;
+      }
+      const now = new Date().toISOString();
+      const profile: Profile = existing ? { ...existing, name, targets, monitored, updatedAt: now } : { id: crypto.randomUUID(), name, targets, monitored, createdAt: now, updatedAt: now };
+      await repository.saveProfile(profile); localStorage.setItem('currentProfileId', profile.id); state.profile = profile;
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close(); await reload(); scheduleSync();
+    } catch (error) { showError(error); }
+    return;
+  }
   if (event.target instanceof HTMLFormElement && event.target.id === 'nutrition-form') {
     event.preventDefault();
     try {
