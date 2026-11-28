@@ -334,7 +334,7 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
   const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
   return `
     ${stale ? '<div class="notice warning">Your pantry has not synced in over a day. Open this page while online to catch up.</div>' : ''}
-    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button><button class="button danger" data-action="archive-profile">Archive</button></div></section>
+    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button><button class="button danger" data-action="archive-profile">Archive</button><button class="button danger" data-action="delete-profile">Delete permanently</button></div></section>
     <section class="card settings-card">
       <div class="section-title"><div><p class="eyebrow">EXPIRATION ALERTS</p><h2>When should I be alerted?</h2></div><span class="section-icon">◷</span></div>
       <p class="settings-copy">Set the default number of days before expiration. Individual food items can override this.</p>
@@ -825,6 +825,14 @@ app.addEventListener('click', async (event) => {
       if (!state.profile || !window.confirm(`Archive ${state.profile.name}?`)) return;
       const now = new Date().toISOString(); await repository.saveProfile({ ...state.profile, archivedAt: now, updatedAt: now });
       localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); return;
+    } else if (action === 'delete-profile') {
+      if (!state.profile || !window.confirm(`Permanently delete ${state.profile.name} and all of their nutrition history? This cannot be undone.`)) return;
+      const now = new Date().toISOString(); const profileId = state.profile.id;
+      await repository.saveProfile({ ...state.profile, deletedAt: now, updatedAt: now });
+      await repository.purgeProfileLogs(profileId);
+      const queued = new Set(JSON.parse(localStorage.getItem('food-expiry.nutrition-purges') ?? '[]') as string[]); queued.add(profileId);
+      localStorage.setItem('food-expiry.nutrition-purges', JSON.stringify([...queued]));
+      localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); scheduleSync(); return;
     } else if (action === 'edit-goals') {
       if (!state.profile) return;
       const keyText = window.prompt(`Enter a nutrient key to set (for example calories).\nAvailable: ${NUTRIENT_REGISTRY.filter((entry) => nutrientClass[entry.key]).map((entry) => entry.key).join(', ')}`)?.trim() as NutrientKey | undefined;
@@ -1312,17 +1320,19 @@ async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
   const profileCursor = localStorage.getItem('food-expiry.nutrition-cursor.profiles') ?? undefined;
   const foodCursor = localStorage.getItem('food-expiry.nutrition-cursor.foods') ?? undefined;
   const logCursor = activeProfileId ? localStorage.getItem(`food-expiry.nutrition-cursor.logs.${activeProfileId}`) ?? undefined : undefined;
-  const request = { cursors: { ...(profileCursor ? { profiles: profileCursor } : {}), ...(foodCursor ? { foods: foodCursor } : {}), ...(activeProfileId && logCursor ? { logs: { [activeProfileId]: logCursor } } : {}) }, changes: { profiles: profiles.slice(0, 100).map(({ syncPending: _pending, ...record }) => record), foods: foods.slice(0, 100).map(({ syncPending: _pending, ...record }) => record), logs: logs.slice(0, 100).map(({ syncPending: _pending, ...record }) => record) }, pullLogsFor: activeProfileId ? [activeProfileId] : [] };
+  const purgeProfileIds = JSON.parse(localStorage.getItem('food-expiry.nutrition-purges') ?? '[]') as string[];
+  const request = { cursors: { ...(profileCursor ? { profiles: profileCursor } : {}), ...(foodCursor ? { foods: foodCursor } : {}), ...(activeProfileId && logCursor ? { logs: { [activeProfileId]: logCursor } } : {}) }, changes: { profiles: profiles.slice(0, 100).map(({ syncPending: _pending, ...record }) => record), foods: foods.slice(0, 100).map(({ syncPending: _pending, ...record }) => record), logs: logs.slice(0, 100).map(({ syncPending: _pending, ...record }) => record) }, pullLogsFor: activeProfileId ? [activeProfileId] : [], ...(purgeProfileIds.length ? { purgeProfileIds } : {}) };
   const invalid = nutritionSyncRequestError(request); if (invalid) throw new Error(`Cannot sync nutrition data: ${invalid}`);
   const response = await fetch(`${endpoint.toString().replace(/\/+$/, '')}/nutrition-sync`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret }, body: JSON.stringify(request) });
   if (!response.ok) throw new Error(`Nutrition sync failed (${response.status}).`);
-  const result = await response.json() as { changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] }; cursors: { profiles: string; foods: string; logs: Record<string, string> } };
+  const result = await response.json() as { changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] }; cursors: { profiles: string; foods: string; logs: Record<string, string> }; purges?: Record<string, boolean> };
   for (const profile of result.changes.profiles) await repository.applyRemoteProfile(profile);
   for (const food of result.changes.foods) await repository.applyRemoteFood(food);
   for (const log of result.changes.logs) await repository.applyRemoteLogEntry(log);
   localStorage.setItem('food-expiry.nutrition-cursor.profiles', result.cursors.profiles);
   localStorage.setItem('food-expiry.nutrition-cursor.foods', result.cursors.foods);
   for (const [profileId, cursor] of Object.entries(result.cursors.logs)) localStorage.setItem(`food-expiry.nutrition-cursor.logs.${profileId}`, cursor);
+  if (result.purges) localStorage.setItem('food-expiry.nutrition-purges', JSON.stringify(purgeProfileIds.filter((id) => !result.purges?.[id])));
 }
 
 function scheduleSync(): void {

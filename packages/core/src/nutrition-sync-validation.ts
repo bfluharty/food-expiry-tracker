@@ -46,6 +46,7 @@ export function nutritionSyncRequestError(value: unknown): string | undefined {
     for (const record of records) { const error = check(record); if (error) return `Invalid ${label}: ${error}.`; }
   }
   if (request.pullLogsFor.some((id) => !validId(id))) return 'pullLogsFor must contain UUIDs.';
+  if (request.purgeProfileIds !== undefined && (!Array.isArray(request.purgeProfileIds) || request.purgeProfileIds.some((id) => !validId(id)))) return 'purgeProfileIds must contain UUIDs.';
   return undefined;
 }
 

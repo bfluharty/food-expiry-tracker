@@ -139,4 +139,5 @@ export interface NutritionSyncRequest {
   cursors: { profiles?: string; foods?: string; logs?: Record<string, string> };
   changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] };
   pullLogsFor: string[];
+  purgeProfileIds?: string[];
 }

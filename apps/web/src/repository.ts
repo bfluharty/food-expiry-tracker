@@ -65,6 +65,12 @@ export class IndexedDbItemRepository implements ItemRepository {
     const entries = await request(tx.objectStore('logEntries').getAll()) as LogEntry[];
     await transactionDone(tx); return entries;
   }
+  async purgeProfileLogs(profileId: string): Promise<void> {
+    const tx = (await openDatabase()).transaction('logEntries', 'readwrite');
+    const store = tx.objectStore('logEntries'); const entries = await request(store.index('profileDate').getAll(IDBKeyRange.bound([profileId, ''], [profileId, '\uffff']))) as LogEntry[];
+    for (const entry of entries) store.delete(entry.id);
+    await transactionDone(tx);
+  }
 
   async saveLogEntry(entry: LogEntry): Promise<void> {
     const tx = (await openDatabase()).transaction('logEntries', 'readwrite');

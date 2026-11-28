@@ -1,6 +1,6 @@
 import type { LambdaFunctionURLEvent, LambdaFunctionURLResult } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { isNutritionSyncRequest, nutritionSyncRequestError, type CatalogFood, type LogEntry, type NutritionSyncRequest, type Profile } from '@food-expiry/core';
 import { constantTimeEqual, getSyncSecret } from '../shared/sync-auth.js';
 
@@ -23,11 +23,12 @@ export async function nutritionHandler(event: LambdaFunctionURLEvent): Promise<L
     await saveAll(body.changes.profiles, 'PROFILE', (record) => record.id, changed.profiles);
     await saveAll(body.changes.foods, 'FOOD', (record) => record.id, changed.foods);
     for (const record of body.changes.logs) await saveLog(record, changed.logs);
+    const purges = Object.fromEntries(await Promise.all((body.purgeProfileIds ?? []).map(async (profileId) => [profileId, await purgeLogs(profileId)] as const)));
     await pull('PROFILE', body.cursors.profiles, changed.profiles);
     await pull('FOOD', body.cursors.foods, changed.foods);
     for (const profileId of body.pullLogsFor) await pull(`LOG#${profileId}`, body.cursors.logs?.[profileId], changed.logs);
     const now = new Date().toISOString();
-    return reply(200, { changes: changed, cursors: { profiles: now, foods: now, logs: Object.fromEntries(body.pullLogsFor.map((id) => [id, now])) }, hasMore: { profiles: false, foods: false, logs: false } });
+    return reply(200, { changes: changed, cursors: { profiles: now, foods: now, logs: Object.fromEntries(body.pullLogsFor.map((id) => [id, now])) }, hasMore: { profiles: false, foods: false, logs: false }, purges });
   } catch (error) { console.error('Nutrition sync failed', error); return reply(500, { error: 'Internal server error' }); }
 }
 
@@ -52,6 +53,13 @@ function expiryFor(record: Profile | CatalogFood | LogEntry): number | undefined
 async function saveLog(record: LogEntry, accepted: LogEntry[]): Promise<void> {
   const pk = `LOG#${record.profileId}`; const sk = `${record.date}#${record.id}`;
   await saveAll([record], pk, () => sk, accepted);
+}
+/** Deletes one WCU-safe page; callers retry until `true`. */
+async function purgeLogs(profileId: string): Promise<boolean> {
+  const result = await client.send(new QueryCommand({ TableName: tableName, KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': `LOG#${profileId}` }, Limit: 20 }));
+  const items = result.Items ?? [];
+  if (items.length) await client.send(new BatchWriteCommand({ RequestItems: { [tableName]: items.map((item) => ({ DeleteRequest: { Key: { pk: item.pk, sk: item.sk } } })) } }));
+  return !result.LastEvaluatedKey && items.length < 20;
 }
 async function pull<T extends Profile | CatalogFood | LogEntry>(pk: string, cursor: string | undefined, output: T[]): Promise<void> {
   const floor = new Date(Math.max(0, (cursor ? Date.parse(cursor) : 0) - overlap)).toISOString();
