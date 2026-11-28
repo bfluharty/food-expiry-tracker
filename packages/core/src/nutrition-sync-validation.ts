@@ -15,6 +15,7 @@ function profileError(value: unknown): string | undefined {
   if (!value || typeof value !== 'object' || !validId(profile.id)) return 'must have a UUID id';
   if (typeof profile.name !== 'string' || !profile.name.trim() || profile.name.length > 60) return 'must have a 1–60 character name';
   if (!profile.targets || !validNumbers(profile.targets) || Object.keys(profile.targets).some((key) => !['target', 'limit'].includes(nutrientClass[key as keyof typeof nutrientClass] ?? ''))) return 'has invalid targets';
+  if (Object.values(profile.targets).some((value) => typeof value !== 'number' || value > 1_000_000)) return 'has invalid targets';
   if (!Array.isArray(profile.monitored) || profile.monitored.some((key) => nutrientClass[key] !== 'monitor')) return 'has invalid monitored nutrients';
   if (!timestamp(profile.createdAt) || !timestamp(profile.updatedAt) || (profile.archivedAt && !timestamp(profile.archivedAt)) || (profile.deletedAt && !timestamp(profile.deletedAt))) return 'has invalid timestamps';
   return sizeOk(profile) ? undefined : 'exceeds 4 KB';

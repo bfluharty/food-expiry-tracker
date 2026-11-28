@@ -12,4 +12,8 @@ describe('nutrition sync validation', () => {
     expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [id], changes: { profiles: [], foods: [], logs: [{ id, profileId: id, foodId: id, foodName: 'Food', date: '2999-01-01', servings: 1, totals: {}, loggedAt: now, updatedAt: now }] } })).toMatch(/invalid date/i);
     expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { foods: [], logs: [], profiles: [{ id, name: 'Alex', targets: { caffeine: 1 }, monitored: [], createdAt: now, updatedAt: now }] } })).toMatch(/invalid targets/i);
   });
+
+  it('rejects profile targets outside the allowed range', () => {
+    expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [{ id, name: 'Alex', targets: { calories: 1_000_001 }, monitored: [], createdAt: now, updatedAt: now }], foods: [], logs: [] } })).toMatch(/invalid targets/i);
+  });
 });

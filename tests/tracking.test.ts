@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averages, catalogFoodFromItem, dataCoverage, dayTotals, foodIdFor, scaleEntryTotals, status } from '../packages/core/src/index.js';
+import { averages, catalogFoodFromItem, catalogFoodShouldUpsert, dataCoverage, dayTotals, foodIdFor, scaleEntryTotals, status } from '../packages/core/src/index.js';
 import type { FoodItem, LogEntry, Profile } from '../packages/core/src/types.js';
 
 const profile: Profile = { id: crypto.randomUUID(), name: 'Alex', targets: { calories: 2000, sodium: 2300 }, monitored: ['caffeine'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
@@ -19,6 +19,22 @@ describe('nutrition tracking core', () => {
   it('keeps unknown values distinct from zeros', () => {
     expect(dayTotals([entry])).toEqual({ calories: 100, sodium: 100 });
     expect(dataCoverage([entry, { ...entry, id: crypto.randomUUID(), totals: { calories: 0 } }], 'sodium')).toEqual({ reported: 1, total: 2 });
+  });
+
+  it('detects meaningful catalog changes and ignores timestamp-only changes', () => {
+    const food = catalogFoodFromItem({
+      id: crypto.randomUUID(),
+      name: 'Oats',
+      category: 'Grain',
+      expirationDate: '2026-01-01',
+      calories: 100,
+      quantity: 1,
+      createdAt: '',
+      updatedAt: '',
+      nutrition: { v: 1, source: 'manual', fetchedAt: '', serving: { amount: 1, unit: 'g' }, perServing: { calories: 100 } }
+    })!;
+    expect(catalogFoodShouldUpsert(food, { ...food, updatedAt: '2026-01-02T00:00:00.000Z' })).toBe(false);
+    expect(catalogFoodShouldUpsert(food, { ...food, name: 'Rolled oats' })).toBe(true);
   });
 
   it('creates stable catalog identity and excludes medicine', () => {

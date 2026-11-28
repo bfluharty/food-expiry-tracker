@@ -702,6 +702,15 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry): void {
   dialog.showModal();
 }
 
+function showSyncSettingsDialog(): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  const endpoint = localStorage.getItem(settingKeys.endpoint) ?? '';
+  const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
+  dialog.innerHTML = `<form id="profile-sync-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">DEVICE SYNC</p><h2>Connect sync</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label" for="profile-sync-endpoint">Sync endpoint URL</label><input id="profile-sync-endpoint" class="text-field" type="url" value="${escapeHtml(endpoint)}" placeholder="https://…lambda-url…on.aws" required /><label class="field-label" for="profile-lookup-endpoint">Barcode lookup endpoint URL</label><input id="profile-lookup-endpoint" class="text-field" type="url" value="${escapeHtml(lookupEndpoint)}" placeholder="Optional" /><label class="field-label" for="profile-sync-secret">Shared sync secret</label><input id="profile-sync-secret" class="text-field" type="password" autocomplete="new-password" required /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">Save and pull profiles</button></div></form>`;
+  dialog.showModal();
+}
+
 function flash(message: string): void {
   const toast = document.querySelector<HTMLElement>('#toast');
   if (!toast) return;
@@ -885,8 +894,7 @@ app.addEventListener('click', async (event) => {
       await repository.saveProfile({ ...profile, archivedAt: undefined, updatedAt: new Date().toISOString() });
       await reload(); state.notice = `${profile.name} was restored.`; render(); scheduleSync(); return;
     } else if (action === 'open-sync-settings') {
-      window.location.hash = 'sync';
-      window.prompt('Enter sync settings from the Settings page after creating or selecting a profile.');
+      showSyncSettingsDialog();
       return;
     } else if (action === 'log-food') {
       if (!state.foods.length) throw new Error('Foods appear after you add nutrition to pantry items.');
@@ -1131,6 +1139,29 @@ app.addEventListener('click', async (event) => {
 });
 
 app.addEventListener('submit', async (event) => {
+  if (event.target instanceof HTMLFormElement && event.target.id === 'profile-sync-form') {
+    event.preventDefault();
+    try {
+      const form = event.target;
+      const endpoint = (form.querySelector('#profile-sync-endpoint') as HTMLInputElement)?.value.trim() ?? '';
+      const lookupEndpoint = (form.querySelector('#profile-lookup-endpoint') as HTMLInputElement)?.value.trim() ?? '';
+      const secret = (form.querySelector('#profile-sync-secret') as HTMLInputElement)?.value ?? '';
+      if (!endpoint || !secret) throw new Error('Enter both the sync endpoint URL and shared secret.');
+      const parsed = new URL(endpoint);
+      if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) throw new Error('The sync endpoint must use HTTPS.');
+      if (lookupEndpoint) {
+        const parsedLookup = new URL(lookupEndpoint);
+        if (parsedLookup.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsedLookup.hostname)) throw new Error('The lookup endpoint must use HTTPS.');
+        localStorage.setItem(settingKeys.lookupEndpoint, parsedLookup.toString().replace(/\/+$/, ''));
+      }
+      localStorage.setItem(settingKeys.endpoint, parsed.toString().replace(/\/+$/, ''));
+      localStorage.setItem(settingKeys.secret, secret);
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      await syncWhenConfigured();
+      await reload();
+    } catch (error) { showError(error); }
+    return;
+  }
   if (event.target instanceof HTMLFormElement && (event.target.id === 'log-food-form' || event.target.id === 'edit-log-form')) {
     event.preventDefault();
     try {

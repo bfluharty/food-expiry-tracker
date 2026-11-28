@@ -1,4 +1,4 @@
-import { catalogFoodFromItem, foodIdFor, naturalKey, newItem, totalsFor } from '@food-expiry/core';
+import { catalogFoodFromItem, catalogFoodShouldUpsert, foodIdFor, naturalKey, newItem, totalsFor } from '@food-expiry/core';
 import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
@@ -87,7 +87,7 @@ export class IndexedDbItemRepository implements ItemRepository {
     const store = tx.objectStore('foods');
     const existing = await request(store.get(food.id)) as CatalogFood | undefined;
     const candidate = { ...food, createdAt: existing?.createdAt ?? food.createdAt, updatedAt: new Date().toISOString(), syncPending: true };
-    if (!existing || JSON.stringify({ ...existing, updatedAt: undefined, createdAt: undefined, syncPending: undefined }) !== JSON.stringify({ ...candidate, updatedAt: undefined, createdAt: undefined, syncPending: undefined })) store.put(candidate);
+    if (catalogFoodShouldUpsert(existing, candidate)) store.put(candidate);
     await transactionDone(tx);
   }
   async list(includeDeleted = false): Promise<FoodItem[]> {
@@ -336,6 +336,23 @@ export class IndexedDbItemRepository implements ItemRepository {
       ...(isDuplicate ? { possibleDuplicate: true } : {})
     });
     await transactionDone(tx);
+    if (!item.deletedAt) {
+      const food = catalogFoodFromItem(item);
+      if (food) {
+        const foodTx = (await openDatabase()).transaction('foods', 'readwrite');
+        const store = foodTx.objectStore('foods');
+        const existing = await request(store.get(food.id)) as CatalogFood | undefined;
+        if (!existing) {
+          store.put({
+            ...food,
+            createdAt: food.createdAt,
+            updatedAt: item.updatedAt,
+            syncPending: false
+          });
+        }
+        await transactionDone(foodTx);
+      }
+    }
   }
 
   private async saveLocal(item: FoodItem, key = naturalKey(item)): Promise<void> {
@@ -421,7 +438,15 @@ function openDatabase(): Promise<IDBDatabase> {
             if (!row) return;
             const item = clean(row.value as StoredFoodItem);
             const food = catalogFoodFromItem(item, item.createdAt);
-            if (food) foods.put({ ...food, updatedAt: item.updatedAt, syncPending: true });
+            if (food) {
+              const getExisting = foods.get(food.id);
+              getExisting.onsuccess = () => {
+                const existing = getExisting.result as CatalogFood | undefined;
+                if (!existing || item.updatedAt > existing.updatedAt) {
+                  foods.put({ ...food, updatedAt: item.updatedAt, syncPending: true });
+                }
+              };
+            }
             row.continue();
           };
         }

@@ -19,3 +19,9 @@ export function catalogFoodFromItem(item: FoodItem, now = new Date().toISOString
   if (!catalogEligible(item) || !item.nutrition) return undefined;
   return { id: foodIdFor(item), name: item.name, category: item.category, ...(item.barcode ? { barcode: item.barcode } : {}), nutrition: item.nutrition, createdAt: now, updatedAt: now };
 }
+
+export function catalogFoodShouldUpsert(existing: CatalogFood | undefined, incoming: CatalogFood): boolean {
+  if (!existing) return true;
+  const comparable = ({ id, name, category, barcode, nutrition }: CatalogFood) => ({ id, name, category, barcode, nutrition });
+  return JSON.stringify(comparable(existing)) !== JSON.stringify(comparable(incoming));
+}
