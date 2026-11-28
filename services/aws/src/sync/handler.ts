@@ -6,6 +6,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { constantTimeEqual, getSyncSecret } from '../shared/sync-auth.js';
 import { updateLastDataUpdatedAt } from '../shared/db.js';
+import { nutritionHandler } from './nutrition-handler.js';
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const tableName = process.env.TABLE_NAME ?? '';
@@ -13,6 +14,7 @@ const retentionDays = 90;
 const cursorOverlapMs = 2 * 60 * 1000;
 
 export async function handler(event: LambdaFunctionURLEvent): Promise<LambdaFunctionURLResult> {
+  if (event.rawPath === '/nutrition-sync') return nutritionHandler(event);
   const method = event.requestContext.http.method;
   if (method === 'OPTIONS') return response(204, '');
   if (method !== 'POST' || (event.rawPath !== '/sync' && event.rawPath !== '/')) {

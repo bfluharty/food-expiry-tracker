@@ -36,8 +36,8 @@ Resources:
       TableName: FoodItemsV2
       BillingMode: PROVISIONED
       ProvisionedThroughput:
-        ReadCapacityUnits: 12
-        WriteCapacityUnits: 5
+        ReadCapacityUnits: 6
+        WriteCapacityUnits: 4
       AttributeDefinitions:
         - AttributeName: id
           AttributeType: S
@@ -58,8 +58,8 @@ Resources:
           Projection:
             ProjectionType: ALL
           ProvisionedThroughput:
-            ReadCapacityUnits: 12
-            WriteCapacityUnits: 5
+            ReadCapacityUnits: 2
+            WriteCapacityUnits: 4
       TimeToLiveSpecification:
         AttributeName: expiresAt
         Enabled: true
@@ -164,6 +164,44 @@ Resources:
       LogGroupName: /aws/lambda/food-expiry-sync
       RetentionInDays: 14
 
+  NutritionDataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: NutritionDataV1
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 8
+        WriteCapacityUnits: 6
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: serverUpdatedAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ByUpdated
+          KeySchema:
+            - AttributeName: pk
+              KeyType: HASH
+            - AttributeName: serverUpdatedAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 6
+            WriteCapacityUnits: 6
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
   SyncFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -174,13 +212,17 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref FoodItemsTable
+          NUTRITION_TABLE_NAME: !Ref NutritionDataTable
           SYNC_SECRET_PARAMETER: /food-expiry/sync-api-key
+          LOG_RETENTION_MONTHS: 0
       LoggingConfig:
         LogFormat: JSON
         LogGroup: !Ref SyncLogGroup
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref FoodItemsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NutritionDataTable
         - Statement:
             Effect: Allow
             Action: ssm:GetParameter
@@ -203,6 +245,7 @@ Resources:
       BuildProperties:
         EntryPoints:
           - services/aws/src/sync/handler.ts
+          - services/aws/src/sync/nutrition-handler.ts
         Target: es2022
         Format: cjs
 
@@ -246,6 +289,8 @@ Outputs:
     Value: !GetAtt LookupFunctionUrl.FunctionUrl
   TableName:
     Value: !Ref FoodItemsTable
+  NutritionTableName:
+    Value: !Ref NutritionDataTable
   SyncEndpoint:
     Description: POST item changes to this endpoint with the x-api-key header.
     Value: !GetAtt SyncFunctionUrl.FunctionUrl

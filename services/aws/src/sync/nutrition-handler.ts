@@ -1,0 +1,63 @@
+import type { LambdaFunctionURLEvent, LambdaFunctionURLResult } from 'aws-lambda';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { isNutritionSyncRequest, nutritionSyncRequestError, type CatalogFood, type LogEntry, type NutritionSyncRequest, type Profile } from '@food-expiry/core';
+import { constantTimeEqual, getSyncSecret } from '../shared/sync-auth.js';
+
+const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const tableName = process.env.NUTRITION_TABLE_NAME ?? '';
+const overlap = 2 * 60 * 1000;
+const retentionMonths = Number(process.env.LOG_RETENTION_MONTHS ?? '0');
+type Stored = (Profile | CatalogFood | LogEntry) & { pk: string; sk: string; serverUpdatedAt: string; expiresAt?: number };
+
+export async function nutritionHandler(event: LambdaFunctionURLEvent): Promise<LambdaFunctionURLResult> {
+  if (event.requestContext.http.method === 'OPTIONS') return reply(204, '');
+  if (event.requestContext.http.method !== 'POST') return reply(404, { error: 'Not found' });
+  try {
+    const secret = await getSyncSecret(); const supplied = header(event, 'x-api-key');
+    if (!secret || !supplied || !constantTimeEqual(secret, supplied)) return reply(401, { error: 'Unauthorized' });
+    let body: unknown; try { body = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString() : event.body ?? ''); } catch { return reply(400, { error: 'Request body must be valid JSON.' }); }
+    const invalid = nutritionSyncRequestError(body); if (invalid) return reply(400, { error: invalid });
+    if (!isNutritionSyncRequest(body)) throw new Error('Validation inconsistency');
+    const changed = { profiles: [] as Profile[], foods: [] as CatalogFood[], logs: [] as LogEntry[] };
+    await saveAll(body.changes.profiles, 'PROFILE', (record) => record.id, changed.profiles);
+    await saveAll(body.changes.foods, 'FOOD', (record) => record.id, changed.foods);
+    for (const record of body.changes.logs) await saveLog(record, changed.logs);
+    await pull('PROFILE', body.cursors.profiles, changed.profiles);
+    await pull('FOOD', body.cursors.foods, changed.foods);
+    for (const profileId of body.pullLogsFor) await pull(`LOG#${profileId}`, body.cursors.logs?.[profileId], changed.logs);
+    const now = new Date().toISOString();
+    return reply(200, { changes: changed, cursors: { profiles: now, foods: now, logs: Object.fromEntries(body.pullLogsFor.map((id) => [id, now])) }, hasMore: { profiles: false, foods: false, logs: false } });
+  } catch (error) { console.error('Nutrition sync failed', error); return reply(500, { error: 'Internal server error' }); }
+}
+
+async function saveAll<T extends Profile | CatalogFood | LogEntry>(records: T[], pk: string, sk: (record: T) => string, accepted: T[]): Promise<void> {
+  for (const record of records) {
+    const key = { pk, sk: sk(record) }; const current = (await client.send(new GetCommand({ TableName: tableName, Key: key }))).Item as Stored | undefined;
+    if (current && current.updatedAt >= record.updatedAt) { accepted.push(strip(current) as T); continue; }
+    const expiry = expiryFor(record);
+    const saved: Stored = { ...record, ...key, serverUpdatedAt: new Date().toISOString(), ...(expiry ? { expiresAt: expiry } : {}) };
+    try { await client.send(new PutCommand({ TableName: tableName, Item: saved, ConditionExpression: 'attribute_not_exists(pk) OR updatedAt < :updatedAt', ExpressionAttributeValues: { ':updatedAt': record.updatedAt } })); accepted.push(strip(saved) as T); }
+    catch (error) { if (!(error instanceof Error) || error.name !== 'ConditionalCheckFailedException') throw error; const latest = (await client.send(new GetCommand({ TableName: tableName, Key: key }))).Item as Stored; accepted.push(strip(latest) as T); }
+  }
+}
+function expiryFor(record: Profile | CatalogFood | LogEntry): number | undefined {
+  if ('deletedAt' in record && record.deletedAt) return Math.floor((Date.parse(record.deletedAt) + 90 * 86_400_000) / 1000);
+  if (retentionMonths > 0 && 'profileId' in record) {
+    const date = new Date(); date.setUTCMonth(date.getUTCMonth() + retentionMonths);
+    return Math.floor(date.getTime() / 1000);
+  }
+  return undefined;
+}
+async function saveLog(record: LogEntry, accepted: LogEntry[]): Promise<void> {
+  const pk = `LOG#${record.profileId}`; const sk = `${record.date}#${record.id}`;
+  await saveAll([record], pk, () => sk, accepted);
+}
+async function pull<T extends Profile | CatalogFood | LogEntry>(pk: string, cursor: string | undefined, output: T[]): Promise<void> {
+  const floor = new Date(Math.max(0, (cursor ? Date.parse(cursor) : 0) - overlap)).toISOString();
+  const result = await client.send(new QueryCommand({ TableName: tableName, IndexName: 'ByUpdated', KeyConditionExpression: 'pk = :pk AND serverUpdatedAt > :floor', ExpressionAttributeValues: { ':pk': pk, ':floor': floor }, Limit: 200 }));
+  for (const record of result.Items ?? []) output.push(strip(record as Stored) as T);
+}
+function strip({ pk: _pk, sk: _sk, expiresAt: _expiresAt, ...record }: Stored): Profile | CatalogFood | LogEntry { return record; }
+function header(event: LambdaFunctionURLEvent, name: string): string | undefined { return Object.entries(event.headers).find(([key]) => key.toLowerCase() === name)?.[1]; }
+function reply(statusCode: number, body: object | string): LambdaFunctionURLResult { return { statusCode, headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) }; }

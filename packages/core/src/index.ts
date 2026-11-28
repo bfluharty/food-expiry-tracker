@@ -15,3 +15,4 @@ export * from './nutrition-normalize.js';
 export * from './nutrient-class.js';
 export * from './tracking.js';
 export * from './catalog.js';
+export * from './nutrition-sync-validation.js';

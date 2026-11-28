@@ -1,0 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import { nutritionSyncRequestError } from '../packages/core/src/index.js';
+
+const id = '550e8400-e29b-41d4-a716-446655440000';
+const now = '2026-11-28T12:00:00.000Z';
+
+describe('nutrition sync validation', () => {
+  it('accepts a valid empty sync request', () => {
+    expect(nutritionSyncRequestError({ cursors: {}, changes: { profiles: [], foods: [], logs: [] }, pullLogsFor: [] })).toBeUndefined();
+  });
+  it('rejects future logs and invalid goal classes', () => {
+    expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [id], changes: { profiles: [], foods: [], logs: [{ id, profileId: id, foodId: id, foodName: 'Food', date: '2999-01-01', servings: 1, totals: {}, loggedAt: now, updatedAt: now }] } })).toMatch(/invalid date/i);
+    expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { foods: [], logs: [], profiles: [{ id, name: 'Alex', targets: { caffeine: 1 }, monitored: [], createdAt: now, updatedAt: now }] } })).toMatch(/invalid targets/i);
+  });
+});

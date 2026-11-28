@@ -6,6 +6,7 @@ import {
   exportCsv,
   isValidIsoDate,
   syncRequestError,
+  nutritionSyncRequestError,
   validateCsv,
   totalsFor,
   nutritionState,
@@ -734,6 +735,13 @@ async function syncNow(): Promise<void> {
     state.syncStatus = 'Up to date';
     flash(duplicates.length ? `Synced. Merged duplicate${duplicates.length === 1 ? '' : 's'}: ${duplicates.join(', ')}.` : 'Your pantry is up to date across devices.');
   }
+  try {
+    await syncNutrition(parsedEndpoint, secret);
+  } catch (error) {
+    // Pantry and nutrition sync are intentionally independent: pantry progress is retained.
+    console.warn('Nutrition sync failed', error);
+    state.syncStatus = 'Pantry synced; nutrition retrying';
+  }
   state.syncing = false;
   await reload();
 }
@@ -1237,6 +1245,25 @@ async function syncWhenConfigured(): Promise<void> {
     if (state.tab === 'settings') showError(error);
     else render();
   }
+}
+
+async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
+  const [profiles, foods, logs] = await Promise.all([repository.pendingProfiles(), repository.pendingFoods(), repository.pendingLogEntries()]);
+  const activeProfileId = state.profile?.id;
+  const profileCursor = localStorage.getItem('food-expiry.nutrition-cursor.profiles') ?? undefined;
+  const foodCursor = localStorage.getItem('food-expiry.nutrition-cursor.foods') ?? undefined;
+  const logCursor = activeProfileId ? localStorage.getItem(`food-expiry.nutrition-cursor.logs.${activeProfileId}`) ?? undefined : undefined;
+  const request = { cursors: { ...(profileCursor ? { profiles: profileCursor } : {}), ...(foodCursor ? { foods: foodCursor } : {}), ...(activeProfileId && logCursor ? { logs: { [activeProfileId]: logCursor } } : {}) }, changes: { profiles: profiles.slice(0, 100).map(({ syncPending: _pending, ...record }) => record), foods: foods.slice(0, 100).map(({ syncPending: _pending, ...record }) => record), logs: logs.slice(0, 100).map(({ syncPending: _pending, ...record }) => record) }, pullLogsFor: activeProfileId ? [activeProfileId] : [] };
+  const invalid = nutritionSyncRequestError(request); if (invalid) throw new Error(`Cannot sync nutrition data: ${invalid}`);
+  const response = await fetch(`${endpoint.toString().replace(/\/+$/, '')}/nutrition-sync`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret }, body: JSON.stringify(request) });
+  if (!response.ok) throw new Error(`Nutrition sync failed (${response.status}).`);
+  const result = await response.json() as { changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] }; cursors: { profiles: string; foods: string; logs: Record<string, string> } };
+  for (const profile of result.changes.profiles) await repository.applyRemoteProfile(profile);
+  for (const food of result.changes.foods) await repository.applyRemoteFood(food);
+  for (const log of result.changes.logs) await repository.applyRemoteLogEntry(log);
+  localStorage.setItem('food-expiry.nutrition-cursor.profiles', result.cursors.profiles);
+  localStorage.setItem('food-expiry.nutrition-cursor.foods', result.cursors.foods);
+  for (const [profileId, cursor] of Object.entries(result.cursors.logs)) localStorage.setItem(`food-expiry.nutrition-cursor.logs.${profileId}`, cursor);
 }
 
 function scheduleSync(): void {

@@ -26,6 +26,8 @@ export class IndexedDbItemRepository implements ItemRepository {
     tx.objectStore('profiles').put({ ...profile, syncPending: true });
     await transactionDone(tx);
   }
+  async pendingProfiles(): Promise<Profile[]> { const tx = (await openDatabase()).transaction('profiles', 'readonly'); const rows = await request(tx.objectStore('profiles').getAll()) as Profile[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
+  async applyRemoteProfile(profile: Profile): Promise<void> { const current = await this.getProfile(profile.id); if (current?.syncPending && current.updatedAt > profile.updatedAt) return; const tx = (await openDatabase()).transaction('profiles', 'readwrite'); tx.objectStore('profiles').put({ ...profile, syncPending: false }); await transactionDone(tx); }
 
   async getProfile(id: string): Promise<Profile | undefined> {
     const tx = (await openDatabase()).transaction('profiles', 'readonly');
@@ -46,6 +48,8 @@ export class IndexedDbItemRepository implements ItemRepository {
     tx.objectStore('foods').put({ ...food, syncPending: pending });
     await transactionDone(tx);
   }
+  async pendingFoods(): Promise<CatalogFood[]> { const tx = (await openDatabase()).transaction('foods', 'readonly'); const rows = await request(tx.objectStore('foods').getAll()) as CatalogFood[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
+  async applyRemoteFood(food: CatalogFood): Promise<void> { const tx = (await openDatabase()).transaction('foods', 'readwrite'); const current = await request(tx.objectStore('foods').get(food.id)) as CatalogFood | undefined; if (!current?.syncPending || current.updatedAt <= food.updatedAt) tx.objectStore('foods').put({ ...food, syncPending: false }); await transactionDone(tx); }
 
   async listLogEntries(profileId: string, date?: string): Promise<LogEntry[]> {
     const tx = (await openDatabase()).transaction('logEntries', 'readonly');
@@ -61,6 +65,8 @@ export class IndexedDbItemRepository implements ItemRepository {
     tx.objectStore('logEntries').put({ ...entry, syncPending: true });
     await transactionDone(tx);
   }
+  async pendingLogEntries(): Promise<LogEntry[]> { const tx = (await openDatabase()).transaction('logEntries', 'readonly'); const rows = await request(tx.objectStore('logEntries').getAll()) as LogEntry[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
+  async applyRemoteLogEntry(entry: LogEntry): Promise<void> { const tx = (await openDatabase()).transaction('logEntries', 'readwrite'); const current = await request(tx.objectStore('logEntries').get(entry.id)) as LogEntry | undefined; if (!current?.syncPending || current.updatedAt <= entry.updatedAt) tx.objectStore('logEntries').put({ ...entry, syncPending: false }); await transactionDone(tx); }
 
   async upsertCatalogFromItem(item: FoodItem): Promise<void> {
     const food = catalogFoodFromItem(item);
