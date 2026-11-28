@@ -42,6 +42,7 @@ export class IndexedDbItemRepository implements ItemRepository {
     const needle = search.trim().toLowerCase();
     return foods.filter((food) => !needle || food.name.toLowerCase().includes(needle)).sort((a, b) => a.name.localeCompare(b.name));
   }
+  async listAllFoods(): Promise<CatalogFood[]> { return this.listFoods(); }
 
   async saveFood(food: CatalogFood, pending = true): Promise<void> {
     const tx = (await openDatabase()).transaction('foods', 'readwrite');
@@ -57,6 +58,11 @@ export class IndexedDbItemRepository implements ItemRepository {
     const entries = date
       ? await request(index.getAll(IDBKeyRange.only([profileId, date]))) as LogEntry[]
       : await request(index.getAll(IDBKeyRange.bound([profileId, ''], [profileId, '\uffff']))) as LogEntry[];
+    await transactionDone(tx); return entries;
+  }
+  async listAllLogEntries(): Promise<LogEntry[]> {
+    const tx = (await openDatabase()).transaction('logEntries', 'readonly');
+    const entries = await request(tx.objectStore('logEntries').getAll()) as LogEntry[];
     await transactionDone(tx); return entries;
   }
 

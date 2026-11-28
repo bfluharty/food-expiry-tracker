@@ -15,6 +15,7 @@ import {
   dayTotals,
   dataCoverage,
   logTotals,
+  averages,
   nutrientClass,
   nutrientGroups,
   status as trackingStatus,
@@ -37,6 +38,8 @@ const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('Pantry application root element was not found.');
 const csvInput = document.querySelector<HTMLInputElement>('#csv-input');
 if (!csvInput) throw new Error('Pantry CSV import control was not found.');
+const nutritionImportInput = document.querySelector<HTMLInputElement>('#nutrition-import-input');
+if (!nutritionImportInput) throw new Error('Nutrition import control was not found.');
 
 const repository = new IndexedDbItemRepository();
 let scannedBarcode: string | undefined;
@@ -67,6 +70,7 @@ const state: {
   foods: CatalogFood[];
   entries: LogEntry[];
   nutritionDate: string;
+  historyDays?: 7 | 30;
   category: string;
   sort: string;
   expiringOnly: boolean;
@@ -309,7 +313,20 @@ function renderNutrition(): string {
     const keys = group.keys.filter(tracked);
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
   }).join('');
-  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><strong>${escapeHtml(entry.foodName)}</strong><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>`;
+  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><strong>${escapeHtml(entry.foodName)}</strong><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>${renderHistory(profile, tracked)}`;
+}
+
+function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean): string {
+  const days = state.historyDays; if (!days) return '<section class="card"><button class="button secondary" data-action="show-history">View history</button></section>';
+  const dates = Array.from({ length: days }, (_, index) => addDays(state.nutritionDate, index - days + 1));
+  const rows = dates.map((date) => state.entries.filter((entry) => entry.date === date));
+  const summary = averages(rows);
+  const keys = NUTRIENT_REGISTRY.map((entry) => entry.key).filter(tracked);
+  const trendKey = keys[0];
+  const values = trendKey ? rows.map((row) => dayTotals(row)[trendKey] ?? 0) : [];
+  const maximum = Math.max(1, ...values, trendKey && profile.targets[trendKey] !== undefined ? profile.targets[trendKey]! : 0);
+  const points = values.map((value, index) => `${values.length === 1 ? 0 : index / (values.length - 1) * 100},${100 - value / maximum * 100}`).join(' ');
+  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="sync-buttons"><button class="button secondary" data-action="history-7">7 days</button><button class="button secondary" data-action="history-30">30 days</button></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}</span></div>`; }).join('')}${trendKey ? `<svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendKey} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/></svg>` : ''}</section>`;
 }
 
 function renderSettings(lastSync: string | null, stale: boolean): string {
@@ -339,7 +356,7 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
     <section class="card settings-card safety-card">
       <div class="section-title"><div><p class="eyebrow">YOUR DATA</p><h2>Keep a copy of your pantry</h2></div><span class="section-icon">↓</span></div>
       <p class="settings-copy">Export a CSV backup at any time. Clearing browser data or losing your phone can remove unsynced items.</p>
-      <div class="sync-buttons"><button class="button secondary" data-action="export">↓ Export CSV backup</button><button class="button secondary" data-action="persist">Protect local storage</button></div>
+      <div class="sync-buttons"><button class="button secondary" data-action="export">↓ Export CSV backup</button><button class="button secondary" data-action="export-nutrition">↓ Export nutrition JSON</button><button class="button secondary" data-action="import-nutrition">↑ Import nutrition JSON</button><button class="button secondary" data-action="persist">Protect local storage</button></div>
       <p id="storage-status" class="privacy-note">${escapeHtml(state.persistStatus)}</p>
     </section>`;
 }
@@ -779,6 +796,14 @@ app.addEventListener('click', async (event) => {
       if (state.nutritionDate < today()) state.nutritionDate = addDays(state.nutritionDate, 1); render(); return;
     } else if (action === 'nutrition-today') {
       state.nutritionDate = today(); render(); return;
+    } else if (action === 'show-history') {
+      state.historyDays = 7; render(); return;
+    } else if (action === 'hide-history') {
+      state.historyDays = undefined; render(); return;
+    } else if (action === 'history-7') {
+      state.historyDays = 7; render(); return;
+    } else if (action === 'history-30') {
+      state.historyDays = 30; render(); return;
     } else if (action === 'log-food') {
       if (!state.foods.length) throw new Error('Foods appear after you add nutrition to pantry items.');
       const choices = state.foods.map((food, index) => `${index + 1}. ${food.name}`).join('\n');
@@ -936,6 +961,11 @@ app.addEventListener('click', async (event) => {
       state.expiringOnly = false;
       state.expiredOnly = action === 'show-expired';
     } else if (action === 'export') saveCsv();
+    else if (action === 'export-nutrition') {
+      await exportNutrition(); return;
+    } else if (action === 'import-nutrition') {
+      nutritionImportInput.value = ''; nutritionImportInput.click(); return;
+    }
     else if (action === 'import') {
       csvInput.value = '';
       csvInput.click();
@@ -1206,6 +1236,12 @@ csvInput.addEventListener('change', async () => {
   }
 });
 
+nutritionImportInput.addEventListener('change', async () => {
+  const file = nutritionImportInput.files?.[0];
+  if (!file) return;
+  try { await importNutrition(file); scheduleSync(); } catch (error) { showError(error); } finally { nutritionImportInput.value = ''; }
+});
+
 app.addEventListener('input', (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.id === 'search') {
@@ -1245,6 +1281,29 @@ async function syncWhenConfigured(): Promise<void> {
     if (state.tab === 'settings') showError(error);
     else render();
   }
+}
+
+async function exportNutrition(): Promise<void> {
+  const [profiles, foods, entries] = await Promise.all([repository.listProfiles(true), repository.listAllFoods(), repository.listAllLogEntries()]);
+  const payload = { version: 1, exportedAt: new Date().toISOString(), profiles: profiles.filter((record) => !record.deletedAt), foods, logEntries: entries.filter((record) => !record.deletedAt) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a'); link.href = url; link.download = `pantry-nutrition-${today()}.json`; link.click(); URL.revokeObjectURL(url);
+  flash('Your nutrition backup is ready.');
+}
+
+async function importNutrition(file: File): Promise<void> {
+  let parsed: unknown; try { parsed = JSON.parse(await file.text()); } catch { throw new Error('The selected file is not valid JSON.'); }
+  if (!parsed || typeof parsed !== 'object') throw new Error('The backup must be an object.');
+  const backup = parsed as { version?: unknown; profiles?: Profile[]; foods?: CatalogFood[]; logEntries?: LogEntry[] };
+  if (backup.version !== 1 || !Array.isArray(backup.profiles) || !Array.isArray(backup.foods) || !Array.isArray(backup.logEntries)) throw new Error('This is not a valid nutrition backup.');
+  const validation = nutritionSyncRequestError({ cursors: {}, changes: { profiles: backup.profiles, foods: backup.foods, logs: backup.logEntries }, pullLogsFor: [] });
+  if (validation) throw new Error(`Backup rejected: ${validation}`);
+  const [localProfiles, localFoods, localLogs] = await Promise.all([repository.listProfiles(true), repository.listAllFoods(), repository.listAllLogEntries()]);
+  const newer = <T extends { id: string; updatedAt: string }>(incoming: T, existing: readonly T[]) => !existing.find((record) => record.id === incoming.id) || incoming.updatedAt > existing.find((record) => record.id === incoming.id)!.updatedAt;
+  for (const profile of backup.profiles) if (newer(profile, localProfiles)) await repository.saveProfile(profile);
+  for (const food of backup.foods) if (newer(food, localFoods)) await repository.saveFood(food);
+  for (const entry of backup.logEntries) if (newer(entry, localLogs)) await repository.saveLogEntry(entry);
+  await reload(); state.notice = 'Nutrition backup imported. Changes will sync when configured.'; render();
 }
 
 async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
