@@ -93,3 +93,50 @@ export interface SyncResponse {
   changes: FoodItem[];
   cursor: string;
 }
+
+/** A household-wide food retained independently from pantry inventory. */
+export interface CatalogFood {
+  id: string;
+  name: string;
+  category?: string;
+  barcode?: string;
+  nutrition: NutritionData;
+  createdAt: string;
+  updatedAt: string;
+  serverUpdatedAt?: string;
+  syncPending?: boolean;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  targets: Partial<Record<NutrientKey, number>>;
+  monitored: NutrientKey[];
+  archivedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  serverUpdatedAt?: string;
+  syncPending?: boolean;
+}
+
+export interface LogEntry {
+  id: string;
+  profileId: string;
+  date: string;
+  foodId: string;
+  foodName: string;
+  servings: number;
+  totals: Partial<Record<NutrientKey, number>>;
+  loggedAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  serverUpdatedAt?: string;
+  syncPending?: boolean;
+}
+
+export interface NutritionSyncRequest {
+  cursors: { profiles?: string; foods?: string; logs?: Record<string, string> };
+  changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] };
+  pullLogsFor: string[];
+}

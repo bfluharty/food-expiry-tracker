@@ -11,12 +11,19 @@ import {
   nutritionState,
   NUTRIENT_REGISTRY,
   pantryTotals,
+  dayTotals,
+  dataCoverage,
+  logTotals,
+  nutrientClass,
+  nutrientGroups,
+  status as trackingStatus,
   type FoodItem,
   type FoodItemInput,
   type SyncResponse,
   type NutritionData,
   type FoodCategory,
   type NutrientKey
+  , type Profile, type LogEntry, type CatalogFood
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
 import { openBarcodeScanner } from './scanner.js';
@@ -50,10 +57,15 @@ const settingKeys = {
   lookupEndpoint: 'food-expiry.lookup-endpoint',
   lastSync: 'food-expiry.last-sync'
 };
-const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'settings' };
+const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' };
 const state: {
   items: FoodItem[];
-  tab: 'dashboard' | 'items' | 'settings';
+  tab: 'dashboard' | 'items' | 'nutrition' | 'settings';
+  profile?: Profile;
+  profiles: Profile[];
+  foods: CatalogFood[];
+  entries: LogEntry[];
+  nutritionDate: string;
   category: string;
   sort: string;
   expiringOnly: boolean;
@@ -70,6 +82,7 @@ const state: {
   nutritionMetric: 'calories' | 'protein' | 'carbs' | 'fat';
 } = {
   items: [],
+  profiles: [], foods: [], entries: [], nutritionDate: today(),
   tab: defaults.tab,
   category: 'all',
   sort: 'expiration',
@@ -116,6 +129,10 @@ function soonItems(): FoodItem[] {
 }
 
 function render(): void {
+  if (!state.profile) {
+    app!.innerHTML = `<main class="page profile-picker"><section class="card"><p class="eyebrow">NUTRITION TRACKING</p><h1>Who's using Pantry?</h1><p class="settings-copy">Choose your profile to track food and daily goals on this device.</p>${state.profiles.length ? `<div class="profile-list">${state.profiles.map((profile) => `<button class="button secondary" data-action="select-profile" data-id="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</button>`).join('')}</div>` : '<p class="empty-note">Create the first profile to begin.</p>'}<button class="button primary" data-action="create-profile">Create new</button></section><dialog id="item-dialog"></dialog></main>`;
+    return;
+  }
   const active = activeItems();
   const expiring = soonItems();
   const expired = active.filter((item) => item.expirationDate < today());
@@ -145,10 +162,12 @@ function render(): void {
       </div>
       ${state.tab === 'dashboard' ? renderDashboard(active, expiring, expired) : ''}
       ${state.tab === 'items' ? renderItems(active) : ''}
+      ${state.tab === 'nutrition' ? renderNutrition() : ''}
       ${state.tab === 'settings' ? renderSettings(lastSync, stale) : ''}
       <nav class="bottom-nav" aria-label="Main navigation">
         <button class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"><span>⌂</span>Overview</button>
         <button class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"><span>▤</span>My food</button>
+        <button class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"><span>◌</span>Nutrition</button>
         <button class="${state.tab === 'settings' ? 'selected' : ''}" data-tab="settings"><span>⚙</span>Settings</button>
       </nav>
     </section>
@@ -269,11 +288,35 @@ function renderItems(active: FoodItem[]): string {
     <p class="list-footnote">${matching.length} ${matching.length === 1 ? 'item' : 'items'} shown · Quantities update as you use things</p>`;
 }
 
+function renderNutrition(): string {
+  const profile = state.profile!;
+  const entries = state.entries.filter((entry) => entry.date === state.nutritionDate && !entry.deletedAt);
+  const totals = dayTotals(entries);
+  const tracked = (key: NutrientKey) => nutrientClass[key] === 'monitor'
+    ? profile.monitored.includes(key) : profile.targets[key] !== undefined;
+  const nutrient = (key: NutrientKey): string => {
+    const registry = NUTRIENT_REGISTRY.find((entry) => entry.key === key)!;
+    const value = totals[key]; const goal = profile.targets[key]; const kind = nutrientClass[key];
+    const coverage = dataCoverage(entries, key);
+    if (value === undefined) return `<div class="nutrition-row"><strong>${registry.label}</strong><span>—</span>${coverage.total ? `<small>${coverage.reported} of ${coverage.total} entries reported this</small>` : ''}</div>`;
+    if (kind === 'monitor') return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(value < 1 ? 2 : 1)} ${registry.unit}</span><div class="bar-track neutral"><i style="width:100%"></i></div></div>`;
+    const ratio = goal === 0 ? (value > 0 ? 1 : 0) : value / goal!;
+    const stateName = trackingStatus(profile, key, value);
+    return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(registry.unit === 'kcal' ? 0 : value < 1 ? 2 : 1)} / ${goal} ${registry.unit} · ${(ratio * 100).toFixed(0)}%</span><div class="bar-track ${stateName}"><i style="width:${Math.min(100, ratio * 100)}%"></i></div>${coverage.reported < coverage.total ? `<small>${coverage.reported} of ${coverage.total} entries reported this</small>` : ''}</div>`;
+  };
+  const groups = nutrientGroups.map((group) => {
+    const keys = group.keys.filter(tracked);
+    return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
+  }).join('');
+  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><strong>${escapeHtml(entry.foodName)}</strong><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>`;
+}
+
 function renderSettings(lastSync: string | null, stale: boolean): string {
   const endpoint = localStorage.getItem(settingKeys.endpoint) ?? '';
   const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
   return `
     ${stale ? '<div class="notice warning">Your pantry has not synced in over a day. Open this page while online to catch up.</div>' : ''}
+    <section class="card settings-card"><div class="section-title"><div><p class="eyebrow">CURRENT PROFILE</p><h2>${escapeHtml(state.profile?.name ?? '')}</h2></div></div><p class="settings-copy">Nutrition goals and daily logs belong to this profile.</p><div class="sync-buttons"><button class="button secondary" data-action="edit-goals">Edit goals</button><button class="button secondary" data-action="switch-profile">Switch user</button><button class="button danger" data-action="archive-profile">Archive</button></div></section>
     <section class="card settings-card">
       <div class="section-title"><div><p class="eyebrow">EXPIRATION ALERTS</p><h2>When should I be alerted?</h2></div><span class="section-icon">◷</span></div>
       <p class="settings-copy">Set the default number of days before expiration. Individual food items can override this.</p>
@@ -569,6 +612,12 @@ function formInput(form: HTMLFormElement): FoodItemInput {
 
 async function reload(): Promise<void> {
   state.items = await repository.list(true);
+  state.profiles = await repository.listProfiles();
+  const selected = localStorage.getItem('currentProfileId');
+  state.profile = selected ? await repository.getProfile(selected) : undefined;
+  if (state.profile?.archivedAt || state.profile?.deletedAt) state.profile = undefined;
+  state.foods = await repository.listFoods();
+  state.entries = state.profile ? await repository.listLogEntries(state.profile.id) : [];
   render();
 }
 
@@ -706,7 +755,59 @@ app.addEventListener('click', async (event) => {
   const id = button.dataset.id;
   try {
     clearError();
-    if (action === 'settings') state.tab = 'settings';
+    if (action === 'select-profile' && id) {
+      const profile = await repository.getProfile(id);
+      if (!profile || profile.archivedAt || profile.deletedAt) throw new Error('That profile is unavailable.');
+      localStorage.setItem('currentProfileId', id); state.profile = profile; await reload(); return;
+    } else if (action === 'create-profile') {
+      const name = window.prompt('Name for this profile (1–60 characters):')?.trim();
+      if (!name) return;
+      if (name.length > 60 || state.profiles.some((profile) => profile.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)) throw new Error('Enter a unique profile name of 60 characters or fewer.');
+      const now = new Date().toISOString(); const profile: Profile = { id: crypto.randomUUID(), name, targets: {}, monitored: [], createdAt: now, updatedAt: now };
+      await repository.saveProfile(profile); localStorage.setItem('currentProfileId', profile.id); state.profile = profile; await reload(); return;
+    } else if (action === 'nutrition-prev') {
+      state.nutritionDate = addDays(state.nutritionDate, -1); render(); return;
+    } else if (action === 'nutrition-next') {
+      if (state.nutritionDate < today()) state.nutritionDate = addDays(state.nutritionDate, 1); render(); return;
+    } else if (action === 'nutrition-today') {
+      state.nutritionDate = today(); render(); return;
+    } else if (action === 'log-food') {
+      if (!state.foods.length) throw new Error('Foods appear after you add nutrition to pantry items.');
+      const choices = state.foods.map((food, index) => `${index + 1}. ${food.name}`).join('\n');
+      const pick = Number(window.prompt(`Choose a food:\n${choices}`)); const food = state.foods[pick - 1];
+      if (!food) return;
+      const servings = Number(window.prompt(`How many servings of ${food.name}?`, '1'));
+      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Math.round(servings * 100) !== servings * 100) throw new Error('Servings must be between 0 and 100 with at most two decimals.');
+      const entries = await repository.listLogEntries(state.profile!.id, state.nutritionDate);
+      if (entries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
+      const now = new Date().toISOString();
+      await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date: state.nutritionDate, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), loggedAt: now, updatedAt: now });
+      await reload(); return;
+    } else if (action === 'delete-log' && id) {
+      const entry = state.entries.find((candidate) => candidate.id === id); if (!entry) return;
+      const now = new Date().toISOString(); await repository.saveLogEntry({ ...entry, deletedAt: now, updatedAt: now }); await reload(); return;
+    } else if (action === 'switch-profile') {
+      localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); return;
+    } else if (action === 'archive-profile') {
+      if (!state.profile || !window.confirm(`Archive ${state.profile.name}?`)) return;
+      const now = new Date().toISOString(); await repository.saveProfile({ ...state.profile, archivedAt: now, updatedAt: now });
+      localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); return;
+    } else if (action === 'edit-goals') {
+      if (!state.profile) return;
+      const keyText = window.prompt(`Enter a nutrient key to set (for example calories).\nAvailable: ${NUTRIENT_REGISTRY.filter((entry) => nutrientClass[entry.key]).map((entry) => entry.key).join(', ')}`)?.trim() as NutrientKey | undefined;
+      if (!keyText || !NUTRIENT_REGISTRY.some((entry) => entry.key === keyText) || !nutrientClass[keyText]) throw new Error('Choose a listed nutrient key.');
+      const kind = nutrientClass[keyText];
+      if (kind === 'monitor') {
+        const monitored = state.profile.monitored.includes(keyText) ? state.profile.monitored.filter((key) => key !== keyText) : [...state.profile.monitored, keyText];
+        await repository.saveProfile({ ...state.profile, monitored, updatedAt: new Date().toISOString() });
+      } else {
+        const value = window.prompt(`Set ${keyText} ${kind} (blank removes it):`, state.profile.targets[keyText]?.toString() ?? '');
+        const targets = { ...state.profile.targets };
+        if (!value?.trim()) delete targets[keyText]; else { const number = Number(value); if (!Number.isFinite(number) || number < 0 || number > 1_000_000) throw new Error('Goal must be between 0 and 1,000,000.'); targets[keyText] = number; }
+        await repository.saveProfile({ ...state.profile, targets, updatedAt: new Date().toISOString() });
+      }
+      await reload(); return;
+    } else if (action === 'settings') state.tab = 'settings';
     else if (action === 'add') {
       pendingItemDraft = undefined;
       showItemDialog();
@@ -1051,6 +1152,10 @@ app.addEventListener('submit', async (event) => {
 app.addEventListener('change', async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  if (target instanceof HTMLInputElement && target.id === 'nutrition-date') {
+    if (isValidIsoDate(target.value) && target.value <= today()) { state.nutritionDate = target.value; render(); }
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === 'expiring-filter') {
     state.expiringOnly = target.checked;
     render();
@@ -1169,7 +1274,7 @@ if ('serviceWorker' in navigator) {
 
 async function start(): Promise<void> {
   try {
-    state.items = await repository.list(true);
+    await reload();
     render();
     await syncWhenConfigured();
     await registerServiceWorker();

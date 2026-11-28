@@ -1,0 +1,21 @@
+import { canonicalBarcode } from './barcode.js';
+import type { CatalogFood, FoodItem } from './types.js';
+
+/** Stable UUID-shaped FNV-1a hashes.  The protocol needs deterministic identity, not cryptographic secrecy. */
+function hash(value: string, seed: number): string {
+  let h = seed >>> 0;
+  for (let index = 0; index < value.length; index += 1) { h ^= value.charCodeAt(index); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+export function foodIdFor(item: Pick<FoodItem, 'name' | 'category' | 'barcode'>): string {
+  const key = item.barcode ? `bc:${canonicalBarcode(item.barcode)}` : `nm:${item.name.trim().toLowerCase()}|${item.category.toLowerCase()}`;
+  const raw = `${hash(key, 0x811c9dc5)}${hash(key, 0x9e3779b9)}${hash(key, 0x85ebca6b)}${hash(key, 0xc2b2ae35)}`;
+  return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-5${raw.slice(13, 16)}-${((parseInt(raw[16]!, 16) & 3) | 8).toString(16)}${raw.slice(17, 20)}-${raw.slice(20, 32)}`;
+}
+export function catalogEligible(item: FoodItem): boolean {
+  return !item.deletedAt && item.category !== 'Medicine' && Boolean(item.nutrition && Object.keys(item.nutrition.perServing).length);
+}
+export function catalogFoodFromItem(item: FoodItem, now = new Date().toISOString()): CatalogFood | undefined {
+  if (!catalogEligible(item) || !item.nutrition) return undefined;
+  return { id: foodIdFor(item), name: item.name, category: item.category, ...(item.barcode ? { barcode: item.barcode } : {}), nutrition: item.nutrition, createdAt: now, updatedAt: now };
+}

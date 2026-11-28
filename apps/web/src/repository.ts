@@ -1,9 +1,9 @@
-import { naturalKey, newItem, totalsFor } from '@food-expiry/core';
-import type { FoodCategory, FoodItem, FoodItemInput, ItemRepository, NutritionData, ProductCacheRecord } from '@food-expiry/core';
+import { catalogFoodFromItem, foodIdFor, naturalKey, newItem, totalsFor } from '@food-expiry/core';
+import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
 const DATABASE_NAME = 'food-expiry';
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 let databasePromise: Promise<IDBDatabase> | undefined;
 
 export class DuplicateNaturalKeyError extends Error {
@@ -14,6 +14,64 @@ export class DuplicateNaturalKeyError extends Error {
 }
 
 export class IndexedDbItemRepository implements ItemRepository {
+  async listProfiles(includeArchived = false): Promise<Profile[]> {
+    const tx = (await openDatabase()).transaction('profiles', 'readonly');
+    const rows = await request(tx.objectStore('profiles').getAll()) as Profile[];
+    await transactionDone(tx);
+    return rows.filter((profile) => !profile.deletedAt && (includeArchived || !profile.archivedAt)).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async saveProfile(profile: Profile): Promise<void> {
+    const tx = (await openDatabase()).transaction('profiles', 'readwrite');
+    tx.objectStore('profiles').put({ ...profile, syncPending: true });
+    await transactionDone(tx);
+  }
+
+  async getProfile(id: string): Promise<Profile | undefined> {
+    const tx = (await openDatabase()).transaction('profiles', 'readonly');
+    const profile = await request(tx.objectStore('profiles').get(id)) as Profile | undefined;
+    await transactionDone(tx); return profile;
+  }
+
+  async listFoods(search = ''): Promise<CatalogFood[]> {
+    const tx = (await openDatabase()).transaction('foods', 'readonly');
+    const foods = await request(tx.objectStore('foods').getAll()) as CatalogFood[];
+    await transactionDone(tx);
+    const needle = search.trim().toLowerCase();
+    return foods.filter((food) => !needle || food.name.toLowerCase().includes(needle)).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async saveFood(food: CatalogFood, pending = true): Promise<void> {
+    const tx = (await openDatabase()).transaction('foods', 'readwrite');
+    tx.objectStore('foods').put({ ...food, syncPending: pending });
+    await transactionDone(tx);
+  }
+
+  async listLogEntries(profileId: string, date?: string): Promise<LogEntry[]> {
+    const tx = (await openDatabase()).transaction('logEntries', 'readonly');
+    const index = tx.objectStore('logEntries').index('profileDate');
+    const entries = date
+      ? await request(index.getAll(IDBKeyRange.only([profileId, date]))) as LogEntry[]
+      : await request(index.getAll(IDBKeyRange.bound([profileId, ''], [profileId, '\uffff']))) as LogEntry[];
+    await transactionDone(tx); return entries;
+  }
+
+  async saveLogEntry(entry: LogEntry): Promise<void> {
+    const tx = (await openDatabase()).transaction('logEntries', 'readwrite');
+    tx.objectStore('logEntries').put({ ...entry, syncPending: true });
+    await transactionDone(tx);
+  }
+
+  async upsertCatalogFromItem(item: FoodItem): Promise<void> {
+    const food = catalogFoodFromItem(item);
+    if (!food) return;
+    const tx = (await openDatabase()).transaction('foods', 'readwrite');
+    const store = tx.objectStore('foods');
+    const existing = await request(store.get(food.id)) as CatalogFood | undefined;
+    const candidate = { ...food, createdAt: existing?.createdAt ?? food.createdAt, updatedAt: new Date().toISOString(), syncPending: true };
+    if (!existing || JSON.stringify({ ...existing, updatedAt: undefined, createdAt: undefined, syncPending: undefined }) !== JSON.stringify({ ...candidate, updatedAt: undefined, createdAt: undefined, syncPending: undefined })) store.put(candidate);
+    await transactionDone(tx);
+  }
   async list(includeDeleted = false): Promise<FoodItem[]> {
     const tx = (await openDatabase()).transaction('items', 'readonly');
     const rows = await request(tx.objectStore('items').getAll()) as StoredFoodItem[];
@@ -66,6 +124,7 @@ export class IndexedDbItemRepository implements ItemRepository {
     };
     tx.objectStore('items').put(store(item));
     await transactionDone(tx);
+    await this.upsertCatalogFromItem(item);
     return item;
   }
 
@@ -101,6 +160,7 @@ export class IndexedDbItemRepository implements ItemRepository {
       : naturalKey(item);
     objectStore.put(store(item, key));
     await transactionDone(tx);
+    await this.upsertCatalogFromItem(item);
     return item;
   }
 
@@ -204,6 +264,7 @@ export class IndexedDbItemRepository implements ItemRepository {
     }
     objectStore.put(store(updated, stored._naturalKey));
     await transactionDone(tx);
+    if (nutrition) await this.upsertCatalogFromItem(updated);
     return updated;
   }
 
@@ -237,6 +298,7 @@ export class IndexedDbItemRepository implements ItemRepository {
       updated.push(item);
     }
     await transactionDone(tx);
+    for (const item of updated) await this.upsertCatalogFromItem(item);
     return updated;
   }
 
@@ -320,6 +382,31 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains('products')) {
         database.createObjectStore('products', { keyPath: 'barcode' });
+      }
+      if (!database.objectStoreNames.contains('profiles')) database.createObjectStore('profiles', { keyPath: 'id' });
+      const needsFoodBackfill = !database.objectStoreNames.contains('foods');
+      if (needsFoodBackfill) {
+        const foods = database.createObjectStore('foods', { keyPath: 'id' });
+        foods.createIndex('name', 'name');
+      }
+      if (!database.objectStoreNames.contains('logEntries')) {
+        const logs = database.createObjectStore('logEntries', { keyPath: 'id' });
+        logs.createIndex('profileDate', ['profileId', 'date']);
+      }
+      if (needsFoodBackfill) {
+        const items = opening.transaction?.objectStore('items');
+        const foods = opening.transaction?.objectStore('foods');
+        if (items && foods) {
+          const cursor = items.openCursor();
+          cursor.onsuccess = () => {
+            const row = cursor.result;
+            if (!row) return;
+            const item = clean(row.value as StoredFoodItem);
+            const food = catalogFoodFromItem(item, item.createdAt);
+            if (food) foods.put({ ...food, updatedAt: item.updatedAt, syncPending: true });
+            row.continue();
+          };
+        }
       }
     };
     opening.onsuccess = () => resolve(opening.result);
