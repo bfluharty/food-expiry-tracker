@@ -200,6 +200,10 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .dialog-heading .eyebrow { margin-bottom: 6px; }
 .dialog-heading h2 { font-size: 20px; }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.add-to-pantry { display: flex; align-items: center; gap: 9px; margin: 18px 0 2px; color: #4b5e53; font-size: 13px; font-weight: 700; cursor: pointer; }
+.add-to-pantry input { width: 17px; height: 17px; margin: 0; accent-color: var(--forest); }
+.pantry-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.nutrition-edit-button { display: block; width: 100%; min-height: 46px; margin-top: 15px; }
 .dialog-actions { display: flex; justify-content: end; gap: 8px; padding-top: 18px; margin-top: 15px; border-top: 1px solid #edf0ea; }
 
 @media (max-width: 760px) {
