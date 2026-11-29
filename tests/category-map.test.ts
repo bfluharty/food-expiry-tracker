@@ -9,7 +9,9 @@ describe('source category mapping', () => {
     ['seafood', 'Meat/Beans'],
     ['whole grain bread', 'Grain'],
     ['fresh fruit', 'Fruit'],
-    ['fresh vegetables', 'Veggie']
+    ['fresh vegetables', 'Veggie'],
+    ['orange juice', 'Drink'],
+    ['daily multivitamin', 'Vitamin']
   ])('maps %s to %s', (text, category) => {
     expect(mapCategory(text)).toBe(category);
   });

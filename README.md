@@ -216,7 +216,7 @@ Optional columns:
 Valid categories, in display order, are:
 
 ```text
-Fruit, Grain, Meal, Meat/Beans, Medicine, Nuts/Seeds, Snack, Veggie, Misc
+Drink, Fruit, Grain, Meal, Meat/Beans, Medicine, Nuts/Seeds, Snack, Veggie, Vitamin, Misc
 ```
 
 Rules:

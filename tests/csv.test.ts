@@ -12,6 +12,12 @@ describe('CSV validation', () => {
     expect(result.items[0]?.category).toBe('Medicine');
   });
 
+  it.each(['Drink', 'Vitamin'])('accepts the %s category in CSV imports', (category) => {
+    const result = validateCsv(`name,category,expiration_date,calories\nItem,${category},2026-11-10,0`);
+    expect(result.errors).toEqual([]);
+    expect(result.items[0]?.category).toBe(category);
+  });
+
   it('normalizes and deduplicates identical item identities using the final row', () => {
     const result = validateCsv([
       'name,category,expiration_date,calories,quantity',

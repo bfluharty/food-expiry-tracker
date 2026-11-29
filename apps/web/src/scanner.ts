@@ -13,6 +13,11 @@ export interface BarcodeScannerOptions {
   batch?: boolean;
   onBarcode: (barcode: string) => void | Promise<void>;
   onClose?: () => void;
+  onError?: (error: unknown) => void;
+}
+
+function pageIsHidden(): boolean {
+  return document.visibilityState === 'hidden';
 }
 
 export async function openBarcodeScanner(options: BarcodeScannerOptions): Promise<void> {
@@ -58,54 +63,66 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
     status.textContent = message;
     status.hidden = false;
   };
-  const orientation = screen.orientation as ScreenOrientation & {
-    lock?: (orientation: 'portrait') => Promise<void>;
-  };
-  let orientationLocked = false;
-  const releaseOrientationLock = () => {
-    if (!orientationLocked) return;
-    orientation.unlock();
-    orientationLocked = false;
-  };
-  if (orientation.lock) {
-    void orientation.lock('portrait').then(() => {
-      if (dialog?.open) orientationLocked = true;
-      else orientation.unlock();
-    }).catch(() => {
-      setStatus('Orientation lock is unavailable here. You can still scan normally.');
-    });
-  } else {
-    setStatus('Orientation lock is unavailable here. You can still scan normally.');
-  }
 
   let stream: MediaStream | undefined;
   let stopped = false;
+  let cameraStarting = false;
+  let restartAfterStartup = false;
+  let cameraSession = 0;
   let zxingControls: { stop: () => void } | undefined;
   let lastRead: { barcode: string; time: number } | undefined;
   let nativeFrame: number | undefined;
+  let barcodeAccepted = false;
 
+  const stopCamera = () => {
+    cameraSession += 1;
+    if (nativeFrame !== undefined) cancelAnimationFrame(nativeFrame);
+    nativeFrame = undefined;
+    zxingControls?.stop();
+    zxingControls = undefined;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = undefined;
+    video.pause();
+    video.srcObject = null;
+    torchButton.hidden = true;
+    torchButton.textContent = 'Torch';
+    torchButton.onclick = null;
+  };
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    if (nativeFrame !== undefined) cancelAnimationFrame(nativeFrame);
-    zxingControls?.stop();
-    stream?.getTracks().forEach((track) => track.stop());
+    stopCamera();
   };
   const close = () => {
     stop();
     if (dialog?.open) dialog.close();
-    options.onClose?.();
   };
   closeButton.addEventListener('click', close);
 
-  const acceptBarcode = async (raw: string) => {
+  const handleBarcode = async (raw: string) => {
     const barcode = canonicalBarcode(raw);
-    if (!barcode) return;
+    if (!barcode) {
+      setStatus('That barcode is invalid. Check the digits and try again.');
+      return;
+    }
+    if (barcodeAccepted || stopped) return;
+    barcodeAccepted = true;
+    stop();
+    if (dialog?.open) dialog.close();
+    try {
+      await options.onBarcode(barcode);
+    } catch (error) {
+      console.error('Barcode lookup or processing failed', { barcode, error });
+      options.onError?.(error);
+    }
+  };
+
+  const acceptCameraBarcode = async (raw: string) => {
+    const barcode = canonicalBarcode(raw);
+    if (!barcode || stopped || pageIsHidden()) return;
     const now = Date.now();
     if (lastRead?.barcode === barcode && now - lastRead.time < 1000) {
-      stop();
-      if (dialog?.open) dialog.close();
-      await options.onBarcode(barcode);
+      await handleBarcode(barcode);
     } else {
       lastRead = { barcode, time: now };
     }
@@ -121,9 +138,7 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
       rejectInvalid();
       return;
     }
-    stop();
-    if (dialog.open) dialog.close();
-    await options.onBarcode(barcode);
+    await handleBarcode(barcode);
   });
   manualInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
@@ -148,96 +163,131 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
         BarcodeFormat.UPC_E
       ];
       const result = await reader.decodeFromImageUrl(url);
-      const barcode = canonicalBarcode(result.getText());
-      if (!barcode) rejectInvalid();
-      else await acceptBarcode(barcode);
-    } catch {
+      await handleBarcode(result.getText());
+    } catch (error) {
+      console.warn('Could not decode barcode from selected photo', error);
       setStatus('Could not read a barcode from that photo.');
     } finally {
       URL.revokeObjectURL(url);
     }
   });
 
-  try {
-    stream = await navigator.mediaDevices?.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },
-      audio: false
-    });
-    if (!stream) throw new Error('Camera unavailable');
-    if (stopped) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
-    }
-    video.srcObject = stream;
-    await video.play();
-  } catch {
-    setStatus('Camera permission was denied or no camera is available. Use the manual or photo fallback.');
-    stream?.getTracks().forEach((track) => track.stop());
-    return;
-  }
-
-  const track = stream.getVideoTracks()[0];
-  const capabilities = track?.getCapabilities?.() as MediaTrackCapabilities & { torch?: boolean } | undefined;
-  if (capabilities?.torch) {
-    torchButton.hidden = false;
-    let torchEnabled = false;
-    torchButton.addEventListener('click', async () => {
-      torchEnabled = !torchEnabled;
-      await track.applyConstraints({ advanced: [{ torch: torchEnabled } as MediaTrackConstraintSet] });
-      torchButton.textContent = torchEnabled ? 'Torch on' : 'Torch';
-    });
-  }
-
-  const detectorConstructor = (globalThis as unknown as {
-    BarcodeDetector?: BarcodeDetectorConstructor;
-  }).BarcodeDetector;
-
-  if (detectorConstructor) {
-    const detector = new detectorConstructor({
-      formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
-    });
-    let lastDetection = 0;
-    const detectFrame = async () => {
-      if (stopped) return;
-      const now = performance.now();
-      if (now - lastDetection >= 100) {
-        lastDetection = now;
-        try {
-          const detections = await detector.detect(video);
-          if (detections[0]?.rawValue) await acceptBarcode(detections[0].rawValue);
-        } catch {
-          // A single frame may not contain a readable barcode.
-        }
-      }
-      nativeFrame = requestAnimationFrame(detectFrame);
-    };
-    nativeFrame = requestAnimationFrame(detectFrame);
-  } else {
+  const startCamera = async () => {
+    if (stopped || cameraStarting || stream || pageIsHidden()) return;
+    cameraStarting = true;
+    const session = ++cameraSession;
     try {
-      const { BrowserMultiFormatReader } = await import('@zxing/browser');
-      const { BarcodeFormat } = await import('@zxing/library');
-      const reader = new BrowserMultiFormatReader();
-      reader.possibleFormats = [
-        BarcodeFormat.EAN_13,
-        BarcodeFormat.EAN_8,
-        BarcodeFormat.UPC_A,
-        BarcodeFormat.UPC_E
-      ];
-      zxingControls = await reader.decodeFromVideoElement(video, async (result, error) => {
-        if (stopped) return;
-        if (result) await acceptBarcode(result.getText());
+      const cameraStream = await navigator.mediaDevices?.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false
       });
-    } catch {
-      setStatus('Fallback scanner is unavailable. Use the manual or photo option.');
-    }
-  }
+      if (!cameraStream) throw new Error('Camera unavailable');
+      if (stopped || session !== cameraSession || pageIsHidden()) {
+        cameraStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream = cameraStream;
+      video.srcObject = cameraStream;
+      await video.play();
+      if (stopped || session !== cameraSession) return;
 
-  document.addEventListener('visibilitychange', closeWhenHidden);
-  function closeWhenHidden() {
-    if (document.visibilityState === 'hidden') close();
-  }
+      const track = cameraStream.getVideoTracks()[0];
+      const capabilities = track?.getCapabilities?.() as MediaTrackCapabilities & { torch?: boolean } | undefined;
+      if (capabilities?.torch) {
+        torchButton.hidden = false;
+        let torchEnabled = false;
+        torchButton.onclick = async () => {
+          torchEnabled = !torchEnabled;
+          try {
+            await track.applyConstraints({ advanced: [{ torch: torchEnabled } as MediaTrackConstraintSet] });
+            torchButton.textContent = torchEnabled ? 'Torch on' : 'Torch';
+          } catch (error) {
+            console.warn('Could not change scanner torch state', error);
+            setStatus('The camera torch could not be changed.');
+          }
+        };
+      }
+
+      const detectorConstructor = (globalThis as unknown as {
+        BarcodeDetector?: BarcodeDetectorConstructor;
+      }).BarcodeDetector;
+      if (detectorConstructor) {
+        const detector = new detectorConstructor({
+          formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
+        });
+        let lastDetection = 0;
+        let detectionWarningLogged = false;
+        const detectFrame = async () => {
+          if (stopped || session !== cameraSession) return;
+          const now = performance.now();
+          if (now - lastDetection >= 100) {
+            lastDetection = now;
+            try {
+              const detections = await detector.detect(video);
+              if (!stopped && session === cameraSession && detections[0]?.rawValue) {
+                await acceptCameraBarcode(detections[0].rawValue);
+              }
+            } catch (error) {
+              if (!detectionWarningLogged && !stopped && session === cameraSession) {
+                detectionWarningLogged = true;
+                console.warn('Native barcode detection failed', error);
+              }
+            }
+          }
+          if (!stopped && session === cameraSession) nativeFrame = requestAnimationFrame(detectFrame);
+        };
+        nativeFrame = requestAnimationFrame(detectFrame);
+      } else {
+        const { BrowserMultiFormatReader } = await import('@zxing/browser');
+        const { BarcodeFormat } = await import('@zxing/library');
+        const reader = new BrowserMultiFormatReader();
+        reader.possibleFormats = [
+          BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8,
+          BarcodeFormat.UPC_A,
+          BarcodeFormat.UPC_E
+        ];
+        if (stopped || session !== cameraSession) return;
+        zxingControls = await reader.decodeFromVideoElement(video, async (result) => {
+          if (stopped || session !== cameraSession) return;
+          if (result) await acceptCameraBarcode(result.getText());
+        });
+      }
+      status.hidden = true;
+    } catch (error) {
+      if (stopped || session !== cameraSession) return;
+      console.warn('Barcode scanner camera could not start', error);
+      setStatus('Camera permission was denied or no camera is available. Use the manual or photo fallback.');
+      stream?.getTracks().forEach((track) => track.stop());
+      stream = undefined;
+      video.pause();
+      video.srcObject = null;
+    } finally {
+      cameraStarting = false;
+      if (restartAfterStartup) {
+        restartAfterStartup = false;
+        if (!stopped && dialog?.open && !stream && !pageIsHidden()) void startCamera();
+      }
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      lastRead = undefined;
+      stopCamera();
+      setStatus('Camera paused while Pantry is in the background. Reconnecting when you return…');
+    } else if (dialog?.open) {
+      setStatus('Reconnecting to the camera…');
+      if (cameraStarting) restartAfterStartup = true;
+      else void startCamera();
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
   dialog.addEventListener('close', () => {
-    document.removeEventListener('visibilitychange', closeWhenHidden);
-    releaseOrientationLock();
+    stop();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    options.onClose?.();
   }, { once: true });
+
+  await startCamera();
 }

@@ -13,7 +13,6 @@ import {
   NUTRIENT_REGISTRY,
   pantryTotals,
   dayTotals,
-  dataCoverage,
   logTotals,
   scaleEntryTotals,
   averages,
@@ -63,6 +62,18 @@ const settingKeys = {
   lastSync: 'food-expiry.last-sync'
 };
 const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' };
+const activeFormDraftKey = 'food-expiry.active-form-draft';
+interface ActiveFormDraft {
+  kind: 'item' | 'nutrition';
+  editingId?: string;
+  tab: typeof defaults.tab;
+  values: Array<{ key: string; value: string; checked?: boolean }>;
+  scannedBarcode?: string;
+  scannedNutrition?: NutritionData;
+  scannedServingsBasis?: NutritionData['servingsBasis'];
+  scannedNutritionPending: boolean;
+  pendingItemDraft?: typeof pendingItemDraft;
+}
 const state: {
   items: FoodItem[];
   tab: 'dashboard' | 'items' | 'nutrition' | 'settings';
@@ -137,10 +148,114 @@ function soonItems(): FoodItem[] {
     && item.expirationDate <= addDays(today(), item.notifyWindow ?? alertWindow()));
 }
 
+function formControlKey(control: Element): string | undefined {
+  if (control.id) return `id:${control.id}`;
+  if (control instanceof HTMLInputElement && control.dataset.nutrient) {
+    return `nutrient:${control.dataset.nutrient}`;
+  }
+  if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement) {
+    return control.name ? `name:${control.name}` : undefined;
+  }
+  return undefined;
+}
+
+function persistActiveFormDraft(): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog?.open) return;
+  const form = dialog.querySelector<HTMLFormElement>('#item-form, #nutrition-form');
+  if (!form) return;
+  const kind = form.id === 'item-form' ? 'item' : 'nutrition';
+  if (kind === 'item' && !state.editingId) pendingItemDraft = captureItemDraft(form);
+  const values = Array.from(form.elements).flatMap((control) => {
+    const key = formControlKey(control);
+    if (!key || !(control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)) return [];
+    return [{
+      key,
+      value: control.value,
+      ...(control instanceof HTMLInputElement && (control.type === 'checkbox' || control.type === 'radio')
+        ? { checked: control.checked }
+        : {})
+    }];
+  });
+  const draft: ActiveFormDraft = {
+    kind,
+    ...(state.editingId ? { editingId: state.editingId } : {}),
+    tab: state.tab,
+    values,
+    ...(scannedBarcode ? { scannedBarcode } : {}),
+    ...(scannedNutrition ? { scannedNutrition } : {}),
+    ...(scannedServingsBasis ? { scannedServingsBasis } : {}),
+    scannedNutritionPending,
+    ...(pendingItemDraft ? { pendingItemDraft } : {})
+  };
+  try {
+    sessionStorage.setItem(activeFormDraftKey, JSON.stringify(draft));
+  } catch (error) {
+    console.warn('Could not preserve the active form draft', error);
+  }
+}
+
+function clearActiveFormDraft(): void {
+  try {
+    sessionStorage.removeItem(activeFormDraftKey);
+  } catch (error) {
+    console.warn('Could not clear the active form draft', error);
+  }
+}
+
+function restoreActiveFormDraft(): boolean {
+  let draft: ActiveFormDraft;
+  try {
+    const stored = sessionStorage.getItem(activeFormDraftKey);
+    if (!stored) return false;
+    const parsed: unknown = JSON.parse(stored);
+    if (typeof parsed !== 'object' || parsed === null || !('kind' in parsed)
+      || (parsed.kind !== 'item' && parsed.kind !== 'nutrition')
+      || !('values' in parsed) || !Array.isArray(parsed.values)) {
+      throw new Error('Stored form draft has an invalid shape.');
+    }
+    draft = parsed as ActiveFormDraft;
+  } catch (error) {
+    console.warn('Could not restore the active form draft', error);
+    clearActiveFormDraft();
+    return false;
+  }
+  if (document.querySelector<HTMLDialogElement>('#item-dialog')?.open) return false;
+  const tabChanged = state.tab !== draft.tab;
+  state.tab = draft.tab;
+  state.editingId = draft.editingId;
+  pendingItemDraft = draft.pendingItemDraft;
+  if (draft.kind === 'item') showItemDialog(draft.editingId);
+  else showNutritionEditor(draft.editingId, draft.scannedNutrition);
+  scannedBarcode = draft.scannedBarcode;
+  scannedNutrition = draft.scannedNutrition;
+  scannedServingsBasis = draft.scannedServingsBasis;
+  scannedNutritionPending = draft.scannedNutritionPending;
+  const form = document.querySelector<HTMLFormElement>('#item-dialog form');
+  if (!form) return false;
+  const savedValues = new Map(draft.values.map((entry) => [entry.key, entry]));
+  for (const control of Array.from(form.elements)) {
+    const key = formControlKey(control);
+    const saved = key ? savedValues.get(key) : undefined;
+    if (!saved) continue;
+    if (control instanceof HTMLInputElement) {
+      control.value = saved.value;
+      if (saved.checked !== undefined) control.checked = saved.checked;
+    } else if (control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement) {
+      control.value = saved.value;
+    }
+  }
+  form.querySelector<HTMLSelectElement>('#item-category')?.dispatchEvent(new Event('change', { bubbles: true }));
+  persistActiveFormDraft();
+  return tabChanged;
+}
+
 function render(): void {
+  persistActiveFormDraft();
   if (!state.profile) {
     const selectable = state.profiles.filter((profile) => !profile.archivedAt && !profile.deletedAt);
     app!.innerHTML = `<main class="page profile-picker"><section class="card"><p class="eyebrow">NUTRITION TRACKING</p><h1>Who's using Pantry?</h1><p class="settings-copy">Choose your profile to track food and daily goals on this device.</p>${selectable.length ? `<div class="profile-list">${selectable.map((profile) => `<button class="button secondary" data-action="select-profile" data-id="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</button>`).join('')}</div>` : '<p class="empty-note">Create the first profile to begin.</p>'}<button class="button primary" data-action="create-profile">Create new</button>${!localStorage.getItem(settingKeys.endpoint) ? '<button class="text-button" data-action="open-sync-settings">Connect sync to pull profiles</button>' : ''}</section><dialog id="item-dialog"></dialog></main>`;
+    if (restoreActiveFormDraft()) render();
     return;
   }
   const active = activeItems();
@@ -184,6 +299,7 @@ function render(): void {
     <dialog id="item-dialog"></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   `;
+  if (restoreActiveFormDraft()) render();
 }
 
 function renderDashboard(active: FoodItem[], expiring: FoodItem[], expired: FoodItem[]): string {
@@ -307,12 +423,11 @@ function renderNutrition(): string {
   const nutrient = (key: NutrientKey): string => {
     const registry = NUTRIENT_REGISTRY.find((entry) => entry.key === key)!;
     const value = totals[key]; const goal = profile.targets[key]; const kind = nutrientClass[key];
-    const coverage = dataCoverage(entries, key);
-    if (value === undefined) return `<div class="nutrition-row"><strong>${registry.label}</strong><span>—</span>${coverage.total ? `<small>${coverage.reported} of ${coverage.total} entries reported this</small>` : ''}</div>`;
+    if (value === undefined) return `<div class="nutrition-row"><strong>${registry.label}</strong><span>—</span></div>`;
     if (kind === 'monitor') return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(value < 1 ? 2 : 1)} ${registry.unit}</span><div class="bar-track neutral"><i style="width:100%"></i></div></div>`;
     const ratio = goal === 0 ? (value > 0 ? 1 : 0) : value / goal!;
     const stateName = trackingStatus(profile, key, value);
-    return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(registry.unit === 'kcal' ? 0 : value < 1 ? 2 : 1)} / ${goal} ${registry.unit} · ${(ratio * 100).toFixed(0)}%</span><div class="bar-track ${stateName}"><i style="width:${Math.min(100, ratio * 100)}%"></i></div>${coverage.reported < coverage.total ? `<small>${coverage.reported} of ${coverage.total} entries reported this</small>` : ''}</div>`;
+    return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(registry.unit === 'kcal' ? 0 : value < 1 ? 2 : 1)} / ${goal} ${registry.unit} · ${(ratio * 100).toFixed(0)}%</span><div class="bar-track ${stateName}"><i style="width:${Math.min(100, ratio * 100)}%"></i></div></div>`;
   };
   const groups = nutrientGroups.map((group) => {
     const keys = group.keys.filter(tracked);
@@ -439,6 +554,8 @@ function showItemDialog(id?: string): void {
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : 'Add to pantry'}</button></div>
     </form>`;
   dialog.showModal();
+  dialog.addEventListener('cancel', clearActiveFormDraft, { once: true });
+  persistActiveFormDraft();
   dialog.querySelector<HTMLInputElement>('#item-name')?.focus();
   const categorySelect = dialog.querySelector<HTMLSelectElement>('#item-category');
   const scanButton = dialog.querySelector<HTMLButtonElement>('#scan-barcode-button');
@@ -570,6 +687,8 @@ function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string
   if (!dialog) return;
   dialog.innerHTML = nutritionEditorHtml(item, draft ?? scannedNutrition, notice);
   dialog.showModal();
+  dialog.addEventListener('cancel', clearActiveFormDraft, { once: true });
+  persistActiveFormDraft();
 }
 
 function captureItemDraft(form: HTMLFormElement): NonNullable<typeof pendingItemDraft> {
@@ -929,6 +1048,7 @@ app.addEventListener('click', async (event) => {
       showItemDialog();
       return;
     } else if (action === 'scan-barcode') {
+      persistActiveFormDraft();
       await openBarcodeScanner({
         batch: false,
         onBarcode: async (barcode) => {
@@ -984,7 +1104,9 @@ app.addEventListener('click', async (event) => {
             if (servings) servings.value = '';
             state.notice = 'Barcode saved with pending nutrition. It will resolve when you are online.';
           }
-        }
+          persistActiveFormDraft();
+        },
+        onError: showError
       });
       return;
     } else if (action === 'edit' && id) {
@@ -1006,6 +1128,7 @@ app.addEventListener('click', async (event) => {
       return;
     } else if (action === 'close-dialog') {
       pendingItemDraft = undefined;
+      clearActiveFormDraft();
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
     } else if (action === 'cancel-delete') {
@@ -1266,6 +1389,7 @@ app.addEventListener('submit', async (event) => {
           );
         }
         scheduleSync();
+        clearActiveFormDraft();
         await reload();
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       } else {
@@ -1306,6 +1430,7 @@ app.addEventListener('submit', async (event) => {
           });
           if (state.editingId) await repository.delete(state.editingId);
           scheduleSync();
+          clearActiveFormDraft();
           document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
           state.editingId = undefined;
           pendingItemDraft = undefined;
@@ -1318,6 +1443,7 @@ app.addEventListener('submit', async (event) => {
     if (state.editingId) await repository.update(state.editingId, input);
     else await repository.create(input);
     scheduleSync();
+    clearActiveFormDraft();
     document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
     state.editingId = undefined;
     pendingItemDraft = undefined;
@@ -1334,6 +1460,7 @@ app.addEventListener('submit', async (event) => {
         });
         if (state.editingId && state.editingId !== error.existing.id) await repository.delete(state.editingId);
         scheduleSync();
+        clearActiveFormDraft();
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
         state.editingId = undefined;
         pendingItemDraft = undefined;
@@ -1347,6 +1474,7 @@ app.addEventListener('submit', async (event) => {
 });
 
 app.addEventListener('change', async (event) => {
+  persistActiveFormDraft();
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
   if (target instanceof HTMLSelectElement && target.id === 'history-range') {
@@ -1423,6 +1551,7 @@ nutritionImportInput.addEventListener('change', async () => {
 });
 
 app.addEventListener('input', (event) => {
+  persistActiveFormDraft();
   const target = event.target;
   if (target instanceof HTMLInputElement && target.id === 'search') {
     state.search = target.value;
@@ -1450,8 +1579,10 @@ app.addEventListener('input', (event) => {
 
 window.addEventListener('online', () => void syncWhenConfigured());
 window.addEventListener('focus', () => void syncWhenConfigured());
+window.addEventListener('pagehide', persistActiveFormDraft);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') void syncWhenConfigured();
+  if (document.visibilityState === 'hidden') persistActiveFormDraft();
+  else void syncWhenConfigured();
 });
 
 let syncTimer: number | undefined;
