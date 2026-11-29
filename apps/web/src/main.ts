@@ -220,6 +220,7 @@ function restoreActiveFormDraft(): boolean {
     clearActiveFormDraft();
     return false;
   }
+  if (document.querySelector<HTMLDialogElement>('#barcode-scanner-dialog')?.open) return false;
   if (document.querySelector<HTMLDialogElement>('#item-dialog')?.open) return false;
   const tabChanged = state.tab !== draft.tab;
   state.tab = draft.tab;
@@ -1051,7 +1052,13 @@ app.addEventListener('click', async (event) => {
       persistActiveFormDraft();
       await openBarcodeScanner({
         batch: false,
+        onClose: () => {
+          restoreActiveFormDraft();
+        },
         onBarcode: async (barcode) => {
+          if (!document.querySelector<HTMLDialogElement>('#item-dialog')?.open) {
+            restoreActiveFormDraft();
+          }
           const resolution = await resolveBarcode(
             barcode,
             repository,
