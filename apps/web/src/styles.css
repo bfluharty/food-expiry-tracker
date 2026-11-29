@@ -201,6 +201,7 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .dialog-heading h2 { font-size: 20px; }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
 .item-form .form-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.item-form .pantry-basics { grid-template-columns: minmax(0, 1.45fr) minmax(96px, 0.8fr); gap: 16px; }
 .item-form .form-pair > div { min-width: 0; }
 .item-form .text-field { min-width: 0; }
 .item-form .pantry-details { margin-top: 2px; }
