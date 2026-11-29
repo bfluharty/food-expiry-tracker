@@ -38,7 +38,10 @@ export async function handler(event: LambdaFunctionURLEvent): Promise<LambdaFunc
       return response(400, { error: 'Request body must be valid JSON.' });
     }
     const validationError = syncRequestError(parsed);
-    if (validationError) return response(400, { error: validationError });
+    if (validationError) {
+      console.warn('Rejected invalid food sync request', { error: validationError });
+      return response(400, { error: validationError });
+    }
     if (!isSyncRequest(parsed)) throw new Error('Sync request validation produced inconsistent results.');
     const request = validateRequest(parsed);
 

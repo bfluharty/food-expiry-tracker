@@ -28,8 +28,10 @@ export function syncRequestError(value: unknown): string | undefined {
     }
     if (typeof item.category !== 'string'
       || !FOOD_CATEGORIES.includes(item.category as typeof FOOD_CATEGORIES[number])) {
-        console.error(`Invalid category ${item.category} for item ${item.id}`);
-      return `${prefix} must have a valid category ${item.category} will not work.`;
+      const receivedCategory = typeof item.category === 'string'
+        ? `"${item.category}"`
+        : String(item.category);
+      return `${prefix} must have a valid category (received ${receivedCategory}).`;
     }
     if (typeof item.expirationDate !== 'string' || !isValidIsoDate(item.expirationDate)) {
       return `${prefix} must have a valid expiration date.`;

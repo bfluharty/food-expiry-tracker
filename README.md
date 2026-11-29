@@ -398,6 +398,10 @@ After deployment:
 4. Enter the sync endpoint, lookup endpoint, and exact shared sync secret.
 5. Save settings, then choose **Sync now**.
 
+The sync Lambda writes to the `/aws/lambda/food-expiry-sync` CloudWatch log group. Invalid sync requests are logged with the validation reason, without logging food records. To view them, open CloudWatch Logs, choose **Log groups**, then select `/aws/lambda/food-expiry-sync`. The SAM-generated function role includes Lambda basic logging permissions; if you configure a custom role, grant `logs:CreateLogGroup`, `logs:CreateLogStream`, and `logs:PutLogEvents` for the log group.
+
+To publish a sync-validation change, run `npm run build:aws` followed by `npm run deploy` and approve the CloudFormation changeset. To publish the updated UI, push to `master` and wait for the **Deploy pantry PWA** workflow. The app uses a service worker, so accept **Restart to update** when it appears or reload the app after deployment.
+
 To see stack outputs manually:
 
 ```sh

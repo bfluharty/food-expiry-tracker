@@ -38,6 +38,11 @@ describe('sync request validation', () => {
       .toBe('Change 1 must have a non-empty name of at most 120 characters.');
   });
 
+  it('includes the rejected category in the validation error', () => {
+    expect(syncRequestError({ changes: [{ ...validItem, category: 'Dairy' }] }))
+      .toBe('Change 1 must have a valid category (received "Dairy").');
+  });
+
   it('preserves barcode and nutrition fields in the server sync mapper', () => {
     const nutrition = {
       v: 1 as const,
