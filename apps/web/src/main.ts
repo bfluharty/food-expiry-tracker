@@ -286,7 +286,7 @@ function render(): void {
         </button>` : ''}
       <div class="page-heading">
         <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : 'A little planning makes a lot of difference.'}</p></div>
-        ${state.tab === 'dashboard' || state.tab === 'items' || state.tab === 'nutrition' ? '<button class="button primary add-button" data-action="add">＋ <span>Add food</span></button>' : ''}
+        ${state.tab === 'dashboard' || state.tab === 'items' || state.tab === 'nutrition' ? '<button class="button primary add-button" data-action="add"><span>Add food</span></button>' : ''}
       </div>
       ${state.tab === 'dashboard' ? renderDashboard(active, expiring, expired) : ''}
       ${state.tab === 'items' ? renderItems(active) : ''}
@@ -412,7 +412,7 @@ function renderItems(active: FoodItem[]): string {
     <div id="csv-errors"></div>
     <section class="card pantry-list">
       <div class="list-heading"><span>FOOD ITEM</span><span>EXPIRES</span><span>QUANTITY</span><span></span></div>
-      ${matching.length ? renderFoodList(matching, false, true) : `<div class="empty-state"><span>⌕</span><h2>${active.length ? 'No matching food' : 'Your pantry is ready'}</h2><p>${active.length ? 'Try another search, category, or expiration filter.' : 'Add food, or import a CSV to get started.'}</p>${active.length ? '' : '<button class="button primary" data-action="add">＋ Add your first food</button>'}</div>`}
+      ${matching.length ? renderFoodList(matching, false, true) : `<div class="empty-state"><span>⌕</span><h2>${active.length ? 'No matching food' : 'Your pantry is ready'}</h2><p>${active.length ? 'Try another search, category, or expiration filter.' : 'Add food, or import a CSV to get started.'}</p>${active.length ? '' : '<button class="button primary" data-action="add">Add your first food</button>'}</div>`}
     </section>
     <p class="list-footnote">${matching.length} ${matching.length === 1 ? 'item' : 'items'} shown · Quantities update as you use things</p>`;
 }
@@ -555,14 +555,14 @@ function showItemDialog(id?: string): void {
       <label class="field-label" for="item-category">Category</label><select id="item-category" name="category" class="text-field" required><option value="" disabled ${!FOOD_CATEGORIES.some((category) => category === selectedCategory) ? 'selected' : ''}>Choose a category</option>${FOOD_CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${selectedCategory === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select>
       ${item ? '' : `<label class="add-to-pantry"><input id="add-to-pantry" type="checkbox" ${pantryFieldsVisible ? 'checked' : ''} ${isMedicine ? 'disabled' : ''} /><span>Add to pantry?</span></label>`}
       <fieldset id="pantry-fields" class="pantry-fields" ${pantryFieldsVisible ? '' : 'hidden disabled'}>
-        <div class="form-pair"><div><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? draft?.expirationDate ?? '')}" /></div><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div></div>
-        <div class="form-pair"><div id="nutrition-servings-field" ${isMedicine ? 'hidden' : ''}><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" ${isMedicine ? 'disabled' : ''} value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Scan or add nutrition first" /></div><div><label class="field-label" for="item-notify">Alert window <span class="muted">(optional override)</span></label><div class="inline-field"><input id="item-notify" class="text-field" name="notifyWindow" type="number" min="1" step="1" value="${item?.notifyWindow ?? draft?.notifyWindow ?? ''}" placeholder="${alertWindow()}" /><span>days before expiration</span></div></div></div>
+        <div class="form-pair pantry-basics"><div><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? draft?.expirationDate ?? '')}" /></div><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div></div>
+        <div class="form-pair pantry-details"><div id="nutrition-servings-field" ${isMedicine ? 'hidden' : ''}><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" ${isMedicine ? 'disabled' : ''} value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Scan or add nutrition first" /></div><div class="alert-window-field"><label class="field-label" for="item-notify">Alert window <span class="muted">(optional override)</span></label><div class="inline-field"><input id="item-notify" class="text-field" name="notifyWindow" type="number" min="1" step="1" value="${item?.notifyWindow ?? draft?.notifyWindow ?? ''}" placeholder="${alertWindow()}" /><span>days before expiration</span></div></div></div>
       </fieldset>
       ${item?.category === 'Medicine' ? '' : '<button type="button" id="nutrition-edit-button" class="button secondary nutrition-edit-button" data-action="edit-nutrition">Add or edit nutrition</button>'}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : pantryFieldsVisible ? 'Add to pantry' : 'Save for tracking'}</button></div>
     </form>`;
   dialog.showModal();
-  dialog.addEventListener('cancel', clearActiveFormDraft, { once: true });
+  dialog.oncancel = () => clearActiveFormDraft();
   persistActiveFormDraft();
   dialog.querySelector<HTMLInputElement>('#item-name')?.focus();
   const categorySelect = dialog.querySelector<HTMLSelectElement>('#item-category');
@@ -715,7 +715,14 @@ function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string
   if (!dialog) return;
   dialog.innerHTML = nutritionEditorHtml(item, draft ?? scannedNutrition, notice);
   dialog.showModal();
-  dialog.addEventListener('cancel', clearActiveFormDraft, { once: true });
+  dialog.oncancel = (event) => {
+    if (!state.editingId && pendingItemDraft) {
+      event.preventDefault();
+      showItemDialog();
+    } else {
+      clearActiveFormDraft();
+    }
+  };
   persistActiveFormDraft();
 }
 
@@ -1188,9 +1195,14 @@ app.addEventListener('click', async (event) => {
       }
       return;
     } else if (action === 'close-dialog') {
+      const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+      if (dialog?.querySelector('#nutrition-form') && !state.editingId && pendingItemDraft) {
+        showItemDialog();
+        return;
+      }
       pendingItemDraft = undefined;
       clearActiveFormDraft();
-      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      dialog?.close();
       return;
     } else if (action === 'cancel-delete') {
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();

@@ -200,6 +200,13 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .dialog-heading .eyebrow { margin-bottom: 6px; }
 .dialog-heading h2 { font-size: 20px; }
 .form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.item-form .form-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.item-form .form-pair > div { min-width: 0; }
+.item-form .text-field { min-width: 0; }
+.item-form .pantry-details { margin-top: 2px; }
+.alert-window-field .inline-field { max-width: none; gap: 9px; margin-bottom: 0; }
+.alert-window-field .inline-field input { flex: 0 1 100px; min-width: 90px; }
+.alert-window-field .inline-field span { white-space: nowrap; }
 .add-to-pantry { display: flex; align-items: center; gap: 9px; margin: 18px 0 2px; color: #4b5e53; font-size: 13px; font-weight: 700; cursor: pointer; }
 .add-to-pantry input { width: 17px; height: 17px; margin: 0; accent-color: var(--forest); }
 .pantry-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -371,10 +378,13 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
   .nutrition-macro-grid { grid-template-columns: 1fr; }
   .nutrient-list { grid-template-columns: 1fr; }
   .nutrient-editor-group { grid-template-columns: 1fr; }
+  .item-form .pantry-details { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .alert-window-field .inline-field input { flex-basis: 115px; }
 }
 
 @media (max-width: 760px) {
   dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .item-form { padding: 20px 18px max(18px, env(safe-area-inset-bottom)); }
   .nutrition-editor { padding: 20px 18px max(18px, env(safe-area-inset-bottom)); }
   .nutrition-detail-dialog { padding: 16px; }
   .nutrition-detail-dialog .nutrition-row { grid-template-columns: minmax(0, 1fr) 120px; gap: 8px; }
