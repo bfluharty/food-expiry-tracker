@@ -28,7 +28,7 @@ export function syncRequestError(value: unknown): string | undefined {
     }
     if (typeof item.category !== 'string'
       || !FOOD_CATEGORIES.includes(item.category as typeof FOOD_CATEGORIES[number])) {
-      return `${prefix} must have a valid category.`;
+      return `${prefix} must have a valid category ${item.category} will not work.`;
     }
     if (typeof item.expirationDate !== 'string' || !isValidIsoDate(item.expirationDate)) {
       return `${prefix} must have a valid expiration date.`;
