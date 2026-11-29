@@ -555,8 +555,9 @@ function showItemDialog(id?: string): void {
       <label class="field-label" for="item-category">Category</label><select id="item-category" name="category" class="text-field" required><option value="" disabled ${!FOOD_CATEGORIES.some((category) => category === selectedCategory) ? 'selected' : ''}>Choose a category</option>${FOOD_CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${selectedCategory === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select>
       ${item ? '' : `<label class="add-to-pantry"><input id="add-to-pantry" type="checkbox" ${pantryFieldsVisible ? 'checked' : ''} ${isMedicine ? 'disabled' : ''} /><span>Add to pantry?</span></label>`}
       <fieldset id="pantry-fields" class="pantry-fields" ${pantryFieldsVisible ? '' : 'hidden disabled'}>
-        <div class="form-pair pantry-basics"><div><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? draft?.expirationDate ?? '')}" /></div><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div></div>
-        <div class="form-pair pantry-details"><div id="nutrition-servings-field" ${isMedicine ? 'hidden' : ''}><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" ${isMedicine ? 'disabled' : ''} value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Scan or add nutrition first" /></div><div class="alert-window-field"><label class="field-label" for="item-notify">Alert window <span class="muted">(optional override)</span></label><div class="inline-field"><input id="item-notify" class="text-field" name="notifyWindow" type="number" min="1" step="1" value="${item?.notifyWindow ?? draft?.notifyWindow ?? ''}" placeholder="${alertWindow()}" /><span>days before expiration</span></div></div></div>
+        <div class="expiration-field"><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? draft?.expirationDate ?? '')}" /></div>
+        <div class="form-pair pantry-quantity-servings ${isMedicine ? 'single-column' : ''}"><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div><div id="nutrition-servings-field" ${isMedicine ? 'hidden' : ''}><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" ${isMedicine ? 'disabled' : ''} value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Add nutrition first" /></div></div>
+        <div class="alert-window-field"><label class="field-label" for="item-notify">Alert window <span class="muted">(optional override)</span></label><div class="inline-field"><input id="item-notify" class="text-field" name="notifyWindow" type="number" min="1" step="1" value="${item?.notifyWindow ?? draft?.notifyWindow ?? ''}" placeholder="${alertWindow()}" /><span>days before expiration</span></div></div>
       </fieldset>
       ${item?.category === 'Medicine' ? '' : '<button type="button" id="nutrition-edit-button" class="button secondary nutrition-edit-button" data-action="edit-nutrition">Add or edit nutrition</button>'}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : pantryFieldsVisible ? 'Add to pantry' : 'Save for tracking'}</button></div>
@@ -571,6 +572,7 @@ function showItemDialog(id?: string): void {
   const submitButton = dialog.querySelector<HTMLButtonElement>('#item-form button[type="submit"]');
   const scanButton = dialog.querySelector<HTMLButtonElement>('#scan-barcode-button');
   const servingsField = dialog.querySelector<HTMLElement>('#nutrition-servings-field');
+  const quantityServingsRow = dialog.querySelector<HTMLElement>('.pantry-quantity-servings');
   const nutritionEditButton = dialog.querySelector<HTMLButtonElement>('#nutrition-edit-button');
   const servingsInput = dialog.querySelector<HTMLInputElement>('#item-servings');
   const labelButton = dialog.querySelector<HTMLButtonElement>('#scan-nutrition-label');
@@ -657,6 +659,7 @@ function showItemDialog(id?: string): void {
     const isMedicine = categorySelect.value === 'Medicine';
     if (scanButton) scanButton.hidden = isMedicine;
     if (servingsField) servingsField.hidden = isMedicine;
+    if (quantityServingsRow) quantityServingsRow.classList.toggle('single-column', isMedicine);
     if (nutritionEditButton) nutritionEditButton.hidden = isMedicine;
     updatePantryFields();
   });
