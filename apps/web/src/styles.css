@@ -283,7 +283,9 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrition-detail { max-width: 620px; }
 .nutrition-detail-dialog { padding: 20px; }
 .nutrition-detail-dialog .nutrition-detail { min-width: 0; }
-.nutrition-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 2px 16px; }
+.nutrition-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 2px 16px; }
+.nutrition-header > div { min-width: 0; }
+.nutrition-header .button { white-space: nowrap; }
 .nutrition-header h2 { margin: 0; color: #233a31; }
 .date-nav { display: grid; grid-template-columns: 42px minmax(120px, 1fr) auto 42px; align-items: center; gap: 8px; margin: 0 0 14px; }
 .date-nav button { min-height: 42px; border: 1px solid #e1e6df; border-radius: 8px; background: #fff; color: #3b574a; }
