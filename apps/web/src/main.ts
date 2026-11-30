@@ -73,6 +73,7 @@ interface ActiveFormDraft {
   scannedBarcode?: string;
   scannedNutrition?: NutritionData;
   scannedServingsBasis?: NutritionData['servingsBasis'];
+  editingCatalogFoodId?: string;
   scannedNutritionPending: boolean;
   pendingItemDraft?: typeof pendingItemDraft;
 }
@@ -120,6 +121,8 @@ const state: {
 };
 let workerRegistration: ServiceWorkerRegistration | undefined;
 let reloadAfterUpdate = false;
+let editingCatalogFoodId: string | undefined;
+let logDialogContext: { foodId: string; servings: string; date: string; entryId?: string } | undefined;
 
 function alertWindow(): number {
   const parsed = Number(localStorage.getItem(settingKeys.window));
@@ -187,6 +190,7 @@ function persistActiveFormDraft(): void {
     ...(scannedBarcode ? { scannedBarcode } : {}),
     ...(scannedNutrition ? { scannedNutrition } : {}),
     ...(scannedServingsBasis ? { scannedServingsBasis } : {}),
+    ...(editingCatalogFoodId ? { editingCatalogFoodId } : {}),
     scannedNutritionPending,
     ...(pendingItemDraft ? { pendingItemDraft } : {})
   };
@@ -227,9 +231,10 @@ function restoreActiveFormDraft(): boolean {
   const tabChanged = state.tab !== draft.tab;
   state.tab = draft.tab;
   state.editingId = draft.editingId;
+  editingCatalogFoodId = draft.editingCatalogFoodId;
   pendingItemDraft = draft.pendingItemDraft;
   if (draft.kind === 'item') showItemDialog(draft.editingId);
-  else showNutritionEditor(draft.editingId, draft.scannedNutrition);
+  else showNutritionEditor(draft.editingId, draft.scannedNutrition, undefined, draft.editingCatalogFoodId);
   scannedBarcode = draft.scannedBarcode;
   scannedNutrition = draft.scannedNutrition;
   scannedServingsBasis = draft.scannedServingsBasis;
@@ -436,7 +441,7 @@ function renderNutrition(): string {
     const keys = group.keys.filter(tracked);
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
   }).join('');
-  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><strong>${escapeHtml(entry.foodName)}</strong><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><div class="row-actions"><button class="text-button" data-action="edit-log" data-id="${entry.id}">Edit</button><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>${renderHistory(profile, tracked)}`;
+  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><button type="button" class="food-name-button" data-action="entry-nutrition" data-id="${escapeHtml(entry.foodId)}">${escapeHtml(entry.foodName)}</button><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><div class="row-actions"><button class="text-button" data-action="edit-log" data-id="${entry.id}">Edit</button><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>${renderHistory(profile, tracked)}`;
 }
 
 function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean): string {
@@ -703,6 +708,7 @@ function showNutritionDetailDialog(id: string): void {
   const item = state.items.find((candidate) => candidate.id === id);
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!item || !dialog) return;
+  editingCatalogFoodId = undefined;
   state.editingId = id;
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
@@ -712,14 +718,59 @@ function showNutritionDetailDialog(id: string): void {
   dialog.showModal();
 }
 
-function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string): void {
-  const item = id ? state.items.find((candidate) => candidate.id === id) : undefined;
+function showCatalogNutritionDetailDialog(id: string): void {
+  const food = state.foods.find((candidate) => candidate.id === id);
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!food || !dialog) throw new Error('The nutrition information for this food is no longer available.');
+  state.editingId = undefined;
+  editingCatalogFoodId = id;
+  const returnAction = logDialogContext ? 'return-to-log' : 'close-dialog';
+  const returnLabel = logDialogContext ? 'Back to logging' : 'Close';
+  dialog.innerHTML = `
+    <section class="nutrition-detail-dialog">
+      ${nutritionDetailHtml(food)}
+      <div class="dialog-actions"><button type="button" class="button secondary" data-action="${returnAction}">${returnLabel}</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="${escapeHtml(food.id)}" data-food-source="catalog">Edit nutrition</button></div>
+    </section>`;
+  dialog.showModal();
+  dialog.oncancel = (event) => {
+    if (logDialogContext) {
+      event.preventDefault();
+      returnToLogDialog();
+    } else {
+      editingCatalogFoodId = undefined;
+    }
+  };
+}
+
+function returnToLogDialog(): void {
+  const context = logDialogContext;
+  if (!context) throw new Error('The food log form is no longer available.');
+  const food = state.foods.find((candidate) => candidate.id === context.foodId);
+  if (!food) throw new Error('The nutrition information for this food is no longer available.');
+  const entry = context.entryId
+    ? state.entries.find((candidate) => candidate.id === context.entryId)
+    : undefined;
+  if (context.entryId && !entry) throw new Error('The food log entry is no longer available.');
+  logDialogContext = undefined;
+  editingCatalogFoodId = undefined;
+  showLogEntryDialog(food, entry, context.servings, context.date);
+}
+
+function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string, catalogFoodId?: string): void {
+  editingCatalogFoodId = catalogFoodId;
+  const item = catalogFoodId
+    ? state.foods.find((candidate) => candidate.id === catalogFoodId)
+    : id ? state.items.find((candidate) => candidate.id === id) : undefined;
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   dialog.innerHTML = nutritionEditorHtml(item, draft ?? scannedNutrition, notice);
   dialog.showModal();
   dialog.oncancel = (event) => {
-    if (!state.editingId && pendingItemDraft) {
+    if (editingCatalogFoodId) {
+      event.preventDefault();
+      clearActiveFormDraft();
+      showCatalogNutritionDetailDialog(editingCatalogFoodId);
+    } else if (!state.editingId && pendingItemDraft) {
       event.preventDefault();
       showItemDialog();
     } else {
@@ -873,15 +924,13 @@ function showLogDialog(search = ''): void {
   dialog.showModal();
 }
 
-function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry): void {
+function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: number | string = entry?.servings ?? 1, date = entry?.date ?? state.nutritionDate): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   const name = entry?.foodName ?? food?.name ?? '';
-  const servings = entry?.servings ?? 1;
-  const totals = entry?.totals ?? (food ? logTotals(food, servings) : {});
   const servingText = food?.nutrition.serving.text
     ?? (food ? `${food.nutrition.serving.amount} ${food.nutrition.serving.unit}` : '');
-  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${entry?.date ?? state.nutritionDate}" ${entry ? 'disabled' : ''}/><div class="nutrition-label-heading"><span>Preview</span><strong id="log-preview">${totals.calories === undefined ? '—' : `${Math.round(totals.calories)} kcal`} · ${totals.protein === undefined ? '—' : `${totals.protein.toFixed(1)} g protein`} · ${totals.totalCarbs === undefined ? '—' : `${totals.totalCarbs.toFixed(1)} g carbs`} · ${totals.totalFat === undefined ? '—' : `${totals.totalFat.toFixed(1)} g fat`}</strong></div><input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
+  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/><button type="button" class="text-button view-nutrition-link" data-action="view-log-nutrition" data-id="${escapeHtml(entry?.foodId ?? food?.id ?? '')}">View nutrition</button><input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
   dialog.showModal();
 }
 
@@ -1186,12 +1235,31 @@ app.addEventListener('click', async (event) => {
     } else if (action === 'nutrition-detail' && id) {
       showNutritionDetailDialog(id);
       return;
+    } else if (action === 'entry-nutrition' && id) {
+      showCatalogNutritionDetailDialog(id);
+      return;
+    } else if (action === 'view-log-nutrition' && id) {
+      const food = state.foods.find((candidate) => candidate.id === id);
+      if (!food) throw new Error('The nutrition information for this food is no longer available.');
+      const servings = document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1';
+      const date = document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate;
+      const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
+      logDialogContext = { foodId: id, servings, date, ...(entryId ? { entryId } : {}) };
+      showCatalogNutritionDetailDialog(id);
+      return;
+    } else if (action === 'return-to-log') {
+      returnToLogDialog();
+      return;
     } else if (action === 'edit-nutrition') {
       const itemForm = button.closest<HTMLFormElement>('#item-form');
       if (itemForm && !state.editingId) {
         pendingItemDraft = captureItemDraft(itemForm);
       }
-      showNutritionEditor(id ?? state.editingId);
+      if (button.dataset.foodSource === 'catalog' && id) {
+        showNutritionEditor(undefined, undefined, undefined, id);
+      } else {
+        showNutritionEditor(id ?? state.editingId);
+      }
       const servingsEditor = document.querySelector<HTMLInputElement>('#nutrition-servings');
       if (pendingItemDraft?.servingsPerContainer && servingsEditor) {
         servingsEditor.value = pendingItemDraft.servingsPerContainer;
@@ -1199,11 +1267,18 @@ app.addEventListener('click', async (event) => {
       return;
     } else if (action === 'close-dialog') {
       const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+      if (dialog?.querySelector('#nutrition-form') && editingCatalogFoodId) {
+        clearActiveFormDraft();
+        showCatalogNutritionDetailDialog(editingCatalogFoodId);
+        return;
+      }
       if (dialog?.querySelector('#nutrition-form') && !state.editingId && pendingItemDraft) {
         showItemDialog();
         return;
       }
       pendingItemDraft = undefined;
+      logDialogContext = undefined;
+      editingCatalogFoodId = undefined;
       clearActiveFormDraft();
       dialog?.close();
       return;
@@ -1440,7 +1515,11 @@ app.addEventListener('submit', async (event) => {
         }
       }
       const existing = state.editingId ? state.items.find((item) => item.id === state.editingId) : undefined;
-      const prior = existing?.nutrition ?? scannedNutrition;
+      const catalogFood = editingCatalogFoodId
+        ? state.foods.find((food) => food.id === editingCatalogFoodId)
+        : undefined;
+      if (editingCatalogFoodId && !catalogFood) throw new Error('The nutrition information for this food is no longer available.');
+      const prior = existing?.nutrition ?? catalogFood?.nutrition ?? scannedNutrition;
       const nutrition: NutritionData = {
         v: 1,
         source: prior?.source && prior.source !== 'manual' ? prior.source : 'manual',
@@ -1454,7 +1533,13 @@ app.addEventListener('submit', async (event) => {
         perServing,
         ...(edited.length ? { edited } : {})
       };
-      if (existing) {
+      if (catalogFood) {
+        await repository.saveFood({ ...catalogFood, nutrition, updatedAt: new Date().toISOString() });
+        scheduleSync();
+        clearActiveFormDraft();
+        await reload();
+        showCatalogNutritionDetailDialog(catalogFood.id);
+      } else if (existing) {
         await repository.applyNutrition(existing.id, nutrition, true);
         if (existing.barcode) {
           await repository.cacheNutritionCorrection(
@@ -1649,20 +1734,6 @@ app.addEventListener('input', (event) => {
     const search = document.querySelector<HTMLInputElement>('#search');
     search?.focus();
     if (cursor !== null) search?.setSelectionRange(cursor, cursor);
-  } else if (target instanceof HTMLInputElement && target.id === 'log-servings') {
-    const servings = Number(target.value);
-    const foodId = (document.querySelector<HTMLInputElement>('#log-food-id')?.value);
-    const food = state.foods.find((candidate) => candidate.id === foodId);
-    const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
-    const entry = state.entries.find((candidate) => candidate.id === entryId);
-    let totals: Partial<Record<NutrientKey, number>> | undefined;
-    if (Number.isFinite(servings) && servings > 0) {
-      totals = entry ? scaleEntryTotals(entry, servings) : food ? logTotals(food, servings) : undefined;
-    }
-    const preview = document.querySelector<HTMLElement>('#log-preview');
-    if (preview) preview.textContent = totals
-      ? `${totals.calories === undefined ? '—' : `${Math.round(totals.calories)} kcal`} · ${totals.protein === undefined ? '—' : `${totals.protein.toFixed(1)} g protein`} · ${totals.totalCarbs === undefined ? '—' : `${totals.totalCarbs.toFixed(1)} g carbs`} · ${totals.totalFat === undefined ? '—' : `${totals.totalFat.toFixed(1)} g fat`}`
-      : '—';
   }
 });
 

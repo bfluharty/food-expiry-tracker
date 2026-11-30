@@ -5,6 +5,7 @@ import {
   pantryTotals,
   totalsFor,
   type FoodItem,
+  type CatalogFood,
   type NutrientKey,
   type NutritionData
 } from '@food-expiry/core';
@@ -46,12 +47,20 @@ export function nutritionCardHtml(items: FoodItem[]): string {
     </section>`;
 }
 
-export function nutritionDetailHtml(item: FoodItem): string {
+export function nutritionDetailHtml(item: FoodItem | CatalogFood): string {
   const nutrition = item.nutrition;
   if (!nutrition) {
-    return `<section class="nutrition-detail"><p class="settings-copy">${item.nutritionPending ? 'Nutrition lookup is pending.' : 'No nutrition is stored for this item.'}</p></section>`;
+    const pending = 'nutritionPending' in item && item.nutritionPending;
+    return `<section class="nutrition-detail"><p class="settings-copy">${pending ? 'Nutrition lookup is pending.' : 'No nutrition is stored for this item.'}</p></section>`;
   }
-  const totals = totalsFor(item);
+  const totals = 'expirationDate' in item
+    ? totalsFor(item)
+    : nutrition.servingsPerContainer
+      ? Object.entries(nutrition.perServing).reduce<Partial<Record<NutrientKey, number>>>((result, [key, value]) => {
+        if (value !== undefined) result[key as NutrientKey] = value * nutrition.servingsPerContainer!;
+        return result;
+      }, {})
+      : null;
   const servingText = nutrition.serving.text
     ? escapeNutrition(nutrition.serving.text)
     : `${nutrition.serving.amount} ${nutrition.serving.unit}`;
@@ -70,14 +79,14 @@ export function nutritionDetailHtml(item: FoodItem): string {
     : '<a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">Data from USDA FoodData Central (CC0)</a>';
   return `
     <section class="nutrition-detail">
-      <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><span>${escapeNutrition(item.category)}</span></div>
+      <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><span>${escapeNutrition(item.category ?? 'Catalog food')}</span></div>
       <p class="serving-summary">Serving: ${servingText}${nutrition.servingsPerContainer ? ` · ${formatNutrientValue('protein', nutrition.servingsPerContainer)} servings/container${nutrition.servingsBasis === 'computed' ? ' (estimated)' : ''}` : ''}</p>
       ${rows.length ? `<div class="nutrition-label-table">${rows.join('')}</div>` : '<p class="empty-note">No nutrient values are available.</p>'}
       ${item.nutrition ? `<div class="nutrition-source">${nutrition.source === 'manual' ? 'Source: manual correction' : sourceText}</div>` : ''}
     </section>`;
 }
 
-export function nutritionEditorHtml(item?: FoodItem, draft?: NutritionData, notice?: string): string {
+export function nutritionEditorHtml(item?: FoodItem | CatalogFood, draft?: NutritionData, notice?: string): string {
   const nutrition = draft ?? item?.nutrition;
   const groups = ['macro', 'vitamin', 'mineral', 'other'] as const;
   const title = item ? 'Edit nutrition' : 'Add nutrition';
