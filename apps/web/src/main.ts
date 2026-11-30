@@ -304,10 +304,14 @@ function render(): void {
           <span><strong>${expired.length ? `${expired.length} expired` : ''}${expired.length && expiring.length ? ' · ' : ''}${expiring.length ? `${expiring.length} expiring soon` : ''}</strong><small>Tap to review your food that needs attention</small></span>
           <span class="banner-arrow">→</span>
         </button>` : ''}
-      ${state.tab === 'nutrition' ? '' : `<div class="page-heading">
-        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : 'A little planning makes a lot of difference.'}</p></div>
-        ${state.tab === 'dashboard' || state.tab === 'items' ? '<button class="button primary add-button" data-action="add"><span>Add food</span></button>' : ''}
-      </div>`}
+      <div class="page-heading">
+        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : 'A little planning makes a lot of difference.'}</p></div>
+        ${state.tab === 'nutrition'
+          ? '<div class="page-heading-actions"><button class="button primary" data-action="log-food">Log food</button><button class="button primary add-button" data-action="add"><span>Add food</span></button></div>'
+          : state.tab === 'dashboard' || state.tab === 'items'
+            ? '<button class="button primary add-button" data-action="add"><span>Add food</span></button>'
+            : ''}
+      </div>
       ${state.tab === 'dashboard' ? renderDashboard(active, expiring, expired) : ''}
       ${state.tab === 'items' ? renderItems(active) : ''}
       ${state.tab === 'nutrition' ? renderNutrition() : ''}
@@ -476,7 +480,6 @@ function renderNutrition(): string {
     return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="text-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
   };
   return `
-    <section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="add">Add food</button><button class="button primary" data-action="log-food">Log food</button></section>
     <div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>
     ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}
     <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? entries.map(renderEntryRow).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>

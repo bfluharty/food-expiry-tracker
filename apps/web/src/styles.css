@@ -30,6 +30,9 @@ button { cursor: pointer; }
 .icon-button, .close-button { border: 0; background: transparent; color: #67766e; font-size: 21px; padding: 8px; }
 .page { max-width: 1152px; margin: 0 auto; padding: 38px 24px 110px; }
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin: 22px 0 30px; }
+.page-heading > div:first-child { min-width: 0; }
+.page-heading-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.page-heading-actions .button { white-space: nowrap; }
 .eyebrow { font-size: 10px; letter-spacing: 1.15px; color: #7f8e83; font-weight: 700; margin: 0 0 9px; }
 h1, h2, p { margin-top: 0; }
 h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5px; margin-bottom: 7px; color: #233a31; }
