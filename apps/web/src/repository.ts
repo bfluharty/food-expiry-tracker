@@ -1,9 +1,9 @@
 import { catalogFoodFromItem, catalogFoodShouldUpsert, foodIdFor, naturalKey, newItem, totalsFor } from '@food-expiry/core';
-import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile } from '@food-expiry/core';
+import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile, Recipe } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
 const DATABASE_NAME = 'food-expiry';
-const DATABASE_VERSION = 4;
+const DATABASE_VERSION = 5;
 let databasePromise: Promise<IDBDatabase> | undefined;
 
 export class DuplicateNaturalKeyError extends Error {
@@ -79,6 +79,27 @@ export class IndexedDbItemRepository implements ItemRepository {
   }
   async pendingLogEntries(): Promise<LogEntry[]> { const tx = (await openDatabase()).transaction('logEntries', 'readonly'); const rows = await request(tx.objectStore('logEntries').getAll()) as LogEntry[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
   async applyRemoteLogEntry(entry: LogEntry): Promise<void> { const tx = (await openDatabase()).transaction('logEntries', 'readwrite'); const current = await request(tx.objectStore('logEntries').get(entry.id)) as LogEntry | undefined; if (!current?.syncPending || current.updatedAt <= entry.updatedAt) tx.objectStore('logEntries').put({ ...entry, syncPending: false }); await transactionDone(tx); }
+
+  async listRecipes(includeDeleted = false): Promise<Recipe[]> {
+    const tx = (await openDatabase()).transaction('recipes', 'readonly');
+    const rows = await request(tx.objectStore('recipes').getAll()) as Recipe[];
+    await transactionDone(tx);
+    return rows.filter((recipe) => includeDeleted || !recipe.deletedAt)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async getRecipe(id: string): Promise<Recipe | undefined> {
+    const tx = (await openDatabase()).transaction('recipes', 'readonly');
+    const recipe = await request(tx.objectStore('recipes').get(id)) as Recipe | undefined;
+    await transactionDone(tx); return recipe;
+  }
+  async saveRecipe(recipe: Recipe): Promise<void> {
+    const tx = (await openDatabase()).transaction('recipes', 'readwrite');
+    tx.objectStore('recipes').put({ ...recipe, syncPending: true });
+    await transactionDone(tx);
+  }
+  async pendingRecipes(): Promise<Recipe[]> { const tx = (await openDatabase()).transaction('recipes', 'readonly'); const rows = await request(tx.objectStore('recipes').getAll()) as Recipe[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
+  async applyRemoteRecipe(recipe: Recipe): Promise<void> { const tx = (await openDatabase()).transaction('recipes', 'readwrite'); const current = await request(tx.objectStore('recipes').get(recipe.id)) as Recipe | undefined; if (!current?.syncPending || current.updatedAt <= recipe.updatedAt) tx.objectStore('recipes').put({ ...recipe, syncPending: false }); await transactionDone(tx); }
+  async listAllRecipes(): Promise<Recipe[]> { return this.listRecipes(true); }
 
   async upsertCatalogFromItem(item: FoodItem): Promise<void> {
     const food = catalogFoodFromItem(item);
@@ -427,6 +448,10 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('logEntries')) {
         const logs = database.createObjectStore('logEntries', { keyPath: 'id' });
         logs.createIndex('profileDate', ['profileId', 'date']);
+      }
+      if (!database.objectStoreNames.contains('recipes')) {
+        const recipes = database.createObjectStore('recipes', { keyPath: 'id' });
+        recipes.createIndex('name', 'name');
       }
       if (needsFoodBackfill) {
         const items = opening.transaction?.objectStore('items');

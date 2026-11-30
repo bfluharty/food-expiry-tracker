@@ -33,8 +33,11 @@ Recipes never touch the pantry or its quantities.
 | Ownership | Household-wide |
 | Where it lives | Foods / Recipes toggle in the existing Log modal |
 | Deleting | Tombstone; history unaffected |
-| Missing nutrient data | Flagged as partial, never silently counted as zero |
+| Missing nutrient data | Recorded as `partial` metadata on the entry; never silently counted as zero; no UI indicator or notice |
 | Sync | One more record type in the existing nutrition sync, no capacity changes |
+| Copy | Past recipe entries get Copy like food entries: same servings, logged to today, nutrients recalculated from the current recipe; the original entry is unchanged |
+| Entry details | Tapping a recipe entry opens its ingredients and servings with an option to view/edit the recipe; Edit servings and Delete remain separate entry actions |
+| Logging preview | No nutrient preview when logging a recipe; a View recipe link instead, as in the food logging flow |
 
 ## 4. Data model
 
@@ -67,11 +70,11 @@ Existing log entries reference a food. Extend the entry type, keeping existing e
 interface LogEntry {
   // existing fields unchanged
   recipeId?: string;               // present for recipe entries; foodId is omitted then
-  partial?: NutrientKey[];         // nutrients whose total understates because some ingredient lacked data
+  partial?: NutrientKey[];         // metadata only, not displayed: nutrients whose total understates because some ingredient lacked data
 }
 ```
 
-- Exactly one of `foodId` or `recipeId` must be present (validation rule).
+- Exactly one of `foodId` or `recipeId` must be present (validation rule). Recipe entries omit `foodId` entirely; no synthetic food id is invented for recipes, and existing food entries are untouched.
 - For recipe entries, `foodName` holds the **recipe name snapshot**; `totals` holds the snapshot of nutrients consumed (per-serving x servings logged); no ingredient list is stored on the entry.
 - Editing a recipe entry changes `servings` only: scale `totals` by `newServings / oldServings`, as for food entries. `partial` is unchanged.
 
@@ -113,22 +116,41 @@ Opened from **+ Add recipe** or **Edit**:
 - Fields: name, **Makes (servings)**, and an ingredient list.
 - **Add ingredient** opens the same catalog search used by the Foods tab; choosing a food adds a row with a servings input (decimal, default 1). Adding a food already in the recipe is blocked with a message ("Already in this recipe; edit its servings").
 - Rows can be edited or removed.
-- A live preview shows per-serving calories, protein, carbs and fat, and a notice when some nutrients are partial or missing across ingredients.
+- A live preview shows per-serving calories, protein, carbs and fat.
 - Save validates: name present and unique, servings valid, 1 to 30 ingredients with valid amounts. Saving bumps `updatedAt` and sets `syncPending`.
 - Editing a recipe affects future logs only.
 
 ### 6.3 Logging a recipe
 
-1. Selecting a recipe shows the servings step already used for foods: servings input (decimal, stepper, chips 1/2, 1, 1 1/2, 2), date (default: the day being viewed), and a live preview of calories and key macros from `recipePerServing`.
+1. Selecting a recipe shows the servings step already used for foods: servings input (decimal, stepper, chips 1/2, 1, 1 1/2, 2), date (default: the day being viewed), and a **View recipe** link, consistent with the food logging flow. There is no nutrient preview on this step. **View recipe** opens the recipe details view (6.5).
 2. If `unresolved` is not empty, disable **Log** and show "Waiting for ingredients to sync" with a retry that triggers nutrition sync.
 3. If the recipe has no nutrition data at all, disable **Log** with an explanation.
 4. **Log** creates the entry per section 4.2.
 
-The Nutrition tab's day entries list shows recipe entries by name with servings, and a "Recipe" badge; tapping allows editing servings or deleting, as for foods. Nothing in this flow changes pantry quantities.
+The Nutrition tab's day entries list shows recipe entries by name with servings and a "Recipe" badge. Tapping a recipe entry opens the recipe details view for that entry (6.5). **Copy** (6.6), **Edit servings** and **Delete** are separate entry actions, available wherever the equivalent actions exist for food entries; tapping a food entry behaves as it does today. Nothing in this flow changes pantry quantities.
 
 ### 6.4 Local storage
 
 Add a `recipes` object store (keyPath `id`, index on lower-cased `name`) by bumping the IndexedDB version after the current one; the upgrade must be idempotent and leave all existing stores unchanged. Recipes carry `syncPending` like other synced records. Include recipes in the JSON backup export, and in import (validate, merge by `id` with last-write-wins on `updatedAt`, reject the whole file on any validation error).
+
+### 6.5 Recipe details view
+
+One shared view, opened by tapping a recipe entry and by the **View recipe** link in the logging flow.
+
+- Shows the recipe name, "Makes N servings", and the ingredient list with each ingredient's food name and servings (resolved from the catalog by `foodId`). When opened from an entry it also shows the entry's logged servings.
+- Offers an **Edit recipe** action that opens the recipe editor (6.2).
+- Entries do not store ingredients, so the list shows the recipe **as it is now**; if the recipe was edited after the entry was logged, the ingredients may differ from what was eaten. The entry's nutrient totals are unaffected.
+- An ingredient whose food is not yet synced shows a placeholder ("Food not synced yet") instead of a name.
+- If the recipe has been deleted, an entry's details show the saved name, servings and nutrient snapshot with a note that the recipe no longer exists, and no **Edit recipe** action.
+- This view contains no servings editing or delete; those are separate entry actions (6.3).
+
+### 6.6 Copy
+
+- Past recipe entries get **Copy**, with the same availability and placement as the existing food-entry Copy action.
+- Copy creates a **new** entry (new id, `loggedAt` now, `date` = today in America/New_York) with the same servings as the source entry. The original entry is never changed. The new entry is marked `syncPending` and obeys the exactly-one-of `foodId` / `recipeId` rule.
+- For a recipe that still exists, nutrients are calculated fresh from the **current** recipe (`recipePerServing x servings`, with `partial` recomputed), consistent with how food Copy uses current values. Confirm against the existing food Copy implementation and keep the two behaviors consistent.
+- If the recipe has been **deleted**, Copy duplicates the source entry's saved snapshot (`recipeId`, `foodName`, `servings`, `totals`, `partial`) dated today. Details for such an entry follow the deleted-recipe case in 6.5.
+- If the recipe exists but has unresolved ingredients, Copy is disabled with "Waiting for ingredients to sync" and a retry. If it has no usable nutrition, Copy is disabled with an explanation. Both match the logging rules in 6.3.
 
 ## 7. Sync and backend
 
@@ -144,7 +166,7 @@ Add a `recipes` object store (keyPath `id`, index on lower-cased `name`) by bump
 | Case | Behavior |
 |---|---|
 | Ingredient food not yet synced locally | Recipe listed with a warning; logging disabled until it resolves |
-| Ingredient lacks a nutrient another reports | Total uses reported values; nutrient marked partial on the entry |
+| Ingredient lacks a nutrient another reports | Total uses reported values; the nutrient is recorded in the entry's `partial` metadata (no UI indicator) |
 | No ingredient reports a nutrient | Omitted from the entry; shows as unknown, not zero |
 | Catalog food corrected later | Future logs use the new values; past entries unchanged |
 | Recipe edited or yield changed later | Future logs only; past entries unchanged |
@@ -156,6 +178,11 @@ Add a `recipes` object store (keyPath `id`, index on lower-cased `name`) by bump
 | Two devices edit one recipe | Last write wins for the whole recipe |
 | Backdated recipe entry | Same rules as foods: any past date, never future |
 | Existing food entries | Untouched; no migration |
+| Copy a recipe entry | New entry dated today with the same servings; nutrients recalculated from the current recipe; original unchanged |
+| Copy a recipe entry whose recipe was deleted | Copies the saved snapshot (name, servings, totals, partial); original unchanged |
+| Copy when ingredients are unresolved or the recipe has no usable nutrition | Copy disabled with an explanation, as for logging |
+| Open details of an entry whose recipe was deleted | Saved name, servings and nutrient snapshot with a note; no Edit recipe action |
+| Recipe edited after an entry was logged | Details show the recipe as it is now; the entry's nutrient totals stay as logged |
 
 ## 9. Testing
 
@@ -165,18 +192,18 @@ Vitest, core logic without a browser or AWS emulator:
 - Recipe validation: names, uniqueness, ingredient limits, duplicate foods, amount and decimal ranges, size limit.
 - Log entry validation for the new shape (exactly one of `foodId` and `recipeId`, `partial` keys) and that existing entries still validate.
 - Recipe entry creation and servings-edit scaling.
-- Updated `dataCoverage` with partial entries.
+- Copy: food entry copy unchanged; recipe entry copy uses the current recipe, keeps servings, dates to today, gets a new id and leaves the original untouched; deleted-recipe fallback copies the snapshot; exactly-one-of rule holds on copies; copy is blocked for unresolved ingredients.
 - Handler tests for the `recipes` record type in `/nutrition-sync`: auth, last-write-wins, tombstones, cursors and paging.
 - IndexedDB upgrade for the `recipes` store; backup export/import round-trip including recipes.
 
-Manual QA (record in the PR): create, edit and delete a recipe; log it with fractional servings; verify a past entry is unchanged after editing the recipe and after correcting an ingredient food; partial-data indicator with a recipe containing an ingredient that lacks a nutrient; two-device sync of a new recipe, including the case where the food arrives later.
+Manual QA (record in the PR): create, edit and delete a recipe; log it with fractional servings; verify a past entry is unchanged after editing the recipe and after correcting an ingredient food; a recipe containing an ingredient that lacks a nutrient records `partial` on the entry with no UI indicator; Copy of a past recipe entry (recipe unchanged, recipe edited, recipe deleted); recipe entry details and the View recipe link; two-device sync of a new recipe, including the case where the food arrives later.
 
 ## 10. Implementation order
 
 1. Core types, `recipePerServing`, validation, updated coverage (with tests).
 2. IndexedDB `recipes` store and backup support.
 3. Recipe editor and the Recipes tab in the Log modal.
-4. Logging flow, entry display and editing for recipe entries.
+4. Logging flow (with the View recipe link), recipe details view, entry display, Copy, and servings edit/delete for recipe entries.
 5. Backend `recipes` record type in `/nutrition-sync`, validation, README notes.
 6. Client sync wiring and QA.
 
@@ -185,7 +212,9 @@ Manual QA (record in the PR): create, edit and delete a recipe; log it with frac
 - A user can create a recipe from catalog foods with per-ingredient servings and a yield, edit it, and delete it.
 - Logging a recipe with N servings records one entry whose nutrients equal the ingredient sums divided by the yield, multiplied by N, and updates the day's totals and statuses immediately.
 - Past entries never change when recipes or foods are later edited or deleted.
-- Missing ingredient data is never counted as zero and is surfaced through the existing partial-data indicator.
+- Tapping a recipe entry shows its ingredients and their servings with an option to view/edit the recipe; Edit servings and Delete remain separate entry actions; the logging step offers a View recipe link and no nutrient preview.
+- Copy works on past recipe entries as it does for food entries: same servings, logged to today, recalculated from the current recipe (or the saved snapshot if the recipe was deleted), original unchanged.
+- Missing ingredient data is never counted as zero and is recorded in the entry's `partial` metadata; no new UI indicator or notice is shown.
 - Recipes sync between devices, are shared by all profiles, and are included in the JSON backup.
 - Pantry data is never read or changed by any recipe action.
 - `npm test` and `npm run build` pass, and AWS usage stays within the documented free-tier plan.

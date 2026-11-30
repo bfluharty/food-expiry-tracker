@@ -1,0 +1,315 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  nutritionSyncRequestError,
+  recipeLogTotals,
+  recipePerServing,
+  scaleEntryTotals,
+  type CatalogFood,
+  type LogEntry,
+  type Recipe
+} from '../packages/core/src/index.js';
+
+const foodId1 = '550e8400-e29b-41d4-a716-446655440001';
+const foodId2 = '550e8400-e29b-41d4-a716-446655440002';
+const recipeId = '550e8400-e29b-41d4-a716-446655440003';
+const profileId = '550e8400-e29b-41d4-a716-446655440004';
+const entryId = '550e8400-e29b-41d4-a716-446655440005';
+const now = '2026-11-28T12:00:00.000Z';
+
+const oats: CatalogFood = {
+  id: foodId1,
+  name: 'Oats',
+  nutrition: {
+    v: 1,
+    source: 'manual',
+    fetchedAt: now,
+    serving: { amount: 40, unit: 'g' },
+    perServing: { calories: 150, protein: 5, fiber: 4 }
+  },
+  createdAt: now,
+  updatedAt: now
+};
+
+const milk: CatalogFood = {
+  id: foodId2,
+  name: 'Milk',
+  nutrition: {
+    v: 1,
+    source: 'manual',
+    fetchedAt: now,
+    serving: { amount: 240, unit: 'ml' },
+    perServing: { calories: 120, protein: 8, calcium: 300 }
+  },
+  createdAt: now,
+  updatedAt: now
+};
+
+const baseRecipe: Recipe = {
+  id: recipeId,
+  name: 'Overnight oats',
+  servings: 2,
+  ingredients: [
+    { foodId: foodId1, servings: 1.5 },
+    { foodId: foodId2, servings: 1 }
+  ],
+  createdAt: now,
+  updatedAt: now
+};
+
+describe('recipes core', () => {
+  it('computes per-serving nutrition, partial metadata, and omits unknown nutrients', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, oats], [foodId2, milk]]);
+    const result = recipePerServing(baseRecipe, foods);
+
+    expect(result.unresolved).toEqual([]);
+    // calories: (150 * 1.5 + 120 * 1) / 2 = 345 / 2 = 172.5
+    // protein: (5 * 1.5 + 8 * 1) / 2 = 15.5 / 2 = 7.75
+    // fiber: (4 * 1.5) / 2 = 3 (only oats reports fiber -> partial)
+    // calcium: (300 * 1) / 2 = 150 (only milk reports calcium -> partial)
+    expect(result.perServing).toEqual({
+      calories: 172.5,
+      protein: 7.75,
+      fiber: 3,
+      calcium: 150
+    });
+    expect(result.partial).toEqual(['fiber', 'calcium']);
+    expect(result.perServing.sodium).toBeUndefined();
+  });
+
+  it('rounds per-serving values to 3 decimals', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, oats]]);
+    const recipe: Recipe = {
+      ...baseRecipe,
+      servings: 3,
+      ingredients: [{ foodId: foodId1, servings: 1 }]
+    };
+    const result = recipePerServing(recipe, foods);
+    // protein: 5 / 3 = 1.6666... -> 1.667
+    // fiber: 4 / 3 = 1.3333... -> 1.333
+    expect(result.perServing).toEqual({ calories: 50, protein: 1.667, fiber: 1.333 });
+    expect(result.partial).toEqual([]);
+  });
+
+  it('reports unresolved ingredients and returns empty perServing', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, oats]]);
+    const result = recipePerServing(baseRecipe, foods);
+    expect(result.unresolved).toEqual([foodId2]);
+    expect(result.perServing).toEqual({});
+    expect(result.partial).toEqual([]);
+  });
+
+  it('computes recipeLogTotals and scales recipe entry totals', () => {
+    const totals = recipeLogTotals({ calories: 172.5, protein: 7.75 }, 1.5);
+    expect(totals).toEqual({ calories: 258.75, protein: 11.625 });
+
+    const entry: LogEntry = {
+      id: entryId,
+      profileId,
+      date: '2026-11-28',
+      recipeId,
+      foodName: 'Overnight oats',
+      servings: 1.5,
+      totals,
+      partial: ['fiber'],
+      loggedAt: now,
+      updatedAt: now
+    };
+    expect(scaleEntryTotals(entry, 3)).toEqual({ calories: 517.5, protein: 23.25 });
+  });
+});
+
+describe('recipe and log entry sync validation', () => {
+  it('accepts valid recipes including 2-decimal yield and 3-decimal ingredient servings', () => {
+    const err = nutritionSyncRequestError({
+      cursors: {},
+      pullLogsFor: [],
+      changes: {
+        profiles: [],
+        foods: [],
+        logs: [],
+        recipes: [
+          {
+            ...baseRecipe,
+            servings: 1.13,
+            ingredients: [{ foodId: foodId1, servings: 0.125 }]
+          }
+        ]
+      }
+    });
+    expect(err).toBeUndefined();
+  });
+
+  it('rejects invalid recipe fields', () => {
+    const check = (recipe: unknown) =>
+      nutritionSyncRequestError({
+        cursors: {},
+        pullLogsFor: [],
+        changes: { profiles: [], foods: [], logs: [], recipes: [recipe as Recipe] }
+      });
+
+    expect(check({ ...baseRecipe, name: '' })).toMatch(/name/i);
+    expect(check({ ...baseRecipe, name: 'x'.repeat(81) })).toMatch(/name/i);
+    expect(check({ ...baseRecipe, servings: 0 })).toMatch(/servings/i);
+    expect(check({ ...baseRecipe, servings: 100.01 })).toMatch(/servings/i);
+    expect(check({ ...baseRecipe, servings: 1.123 })).toMatch(/servings/i);
+    expect(check({ ...baseRecipe, ingredients: [] })).toMatch(/ingredients/i);
+    expect(check({
+      ...baseRecipe,
+      ingredients: [{ foodId: foodId1, servings: 1 }, { foodId: foodId1, servings: 2 }]
+    })).toMatch(/repeated/i);
+    expect(check({
+      ...baseRecipe,
+      ingredients: [{ foodId: foodId1, servings: 0.1234 }]
+    })).toMatch(/servings/i);
+  });
+
+  it('enforces exactly one of foodId or recipeId on log entries and validates partial keys', () => {
+    const checkLog = (log: unknown) =>
+      nutritionSyncRequestError({
+        cursors: {},
+        pullLogsFor: [],
+        changes: { profiles: [], foods: [], logs: [log as LogEntry], recipes: [] }
+      });
+
+    expect(checkLog({
+      id: entryId,
+      profileId,
+      recipeId,
+      foodName: 'Overnight oats',
+      date: '2026-11-28',
+      servings: 1.13,
+      totals: { calories: 172.5 },
+      partial: ['fiber'],
+      loggedAt: now,
+      updatedAt: now
+    })).toBeUndefined();
+
+    // Both foodId and recipeId
+    expect(checkLog({
+      id: entryId,
+      profileId,
+      foodId: foodId1,
+      recipeId,
+      foodName: 'Overnight oats',
+      date: '2026-11-28',
+      servings: 1,
+      totals: {},
+      loggedAt: now,
+      updatedAt: now
+    })).toMatch(/exactly one/i);
+
+    // Neither foodId nor recipeId
+    expect(checkLog({
+      id: entryId,
+      profileId,
+      foodName: 'Overnight oats',
+      date: '2026-11-28',
+      servings: 1,
+      totals: {},
+      loggedAt: now,
+      updatedAt: now
+    })).toMatch(/exactly one/i);
+
+    // Invalid partial key
+    expect(checkLog({
+      id: entryId,
+      profileId,
+      recipeId,
+      foodName: 'Overnight oats',
+      date: '2026-11-28',
+      servings: 1,
+      totals: {},
+      partial: ['unknownKey'],
+      loggedAt: now,
+      updatedAt: now
+    })).toMatch(/partial/i);
+  });
+});
+
+describe('/nutrition-sync recipes handler', () => {
+  it('saves recipes with LWW, handles tombstones, and pulls recipes with cursor', async () => {
+    const store = new Map<string, Record<string, unknown>>();
+    const sendMock = vi.fn(async (command: { input: Record<string, unknown> }) => {
+      const name = command.constructor.name;
+      if (name === 'GetCommand') {
+        const key = command.input.Key as { pk: string; sk: string };
+        return { Item: store.get(`${key.pk}#${key.sk}`) };
+      }
+      if (name === 'PutCommand') {
+        const item = command.input.Item as { pk: string; sk: string; updatedAt: string };
+        const existing = store.get(`${item.pk}#${item.sk}`);
+        if (existing && (existing.updatedAt as string) >= item.updatedAt) {
+          const err = new Error('Condition failed');
+          err.name = 'ConditionalCheckFailedException';
+          throw err;
+        }
+        store.set(`${item.pk}#${item.sk}`, item);
+        return {};
+      }
+      if (name === 'QueryCommand') {
+        const vals = command.input.ExpressionAttributeValues as { ':pk': string; ':floor'?: string };
+        const items = [...store.values()].filter((item) =>
+          item.pk === vals[':pk'] && (!vals[':floor'] || (item.serverUpdatedAt as string) > vals[':floor'])
+        );
+        return { Items: items };
+      }
+      return {};
+    });
+
+    vi.resetModules();
+    vi.doMock('@aws-sdk/lib-dynamodb', () => ({
+      DynamoDBDocumentClient: { from: () => ({ send: sendMock }) },
+      GetCommand: class GetCommand { constructor(public input: Record<string, unknown>) {} },
+      PutCommand: class PutCommand { constructor(public input: Record<string, unknown>) {} },
+      QueryCommand: class QueryCommand { constructor(public input: Record<string, unknown>) {} },
+      BatchWriteCommand: class BatchWriteCommand { constructor(public input: Record<string, unknown>) {} }
+    }));
+    vi.doMock('../services/aws/src/shared/sync-auth.js', () => ({
+      constantTimeEqual: (a: string, b: string) => a === b,
+      getSyncSecret: async () => 'secret-123'
+    }));
+
+    const { nutritionHandler } = await import('../services/aws/src/sync/nutrition-handler.js');
+
+    const res = await nutritionHandler({
+      headers: { 'x-api-key': 'secret-123' },
+      requestContext: { http: { method: 'POST' } },
+      isBase64Encoded: false,
+      body: JSON.stringify({
+        cursors: {},
+        changes: { profiles: [], foods: [], logs: [], recipes: [baseRecipe] },
+        pullLogsFor: []
+      })
+    } as never) as { statusCode: number; body: string };
+
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.changes.recipes.length).toBeGreaterThanOrEqual(1);
+    expect(body.changes.recipes[0].id).toBe(recipeId);
+    expect(body.cursors.recipes).toBeTruthy();
+    expect(body.hasMore.recipes).toBe(false);
+
+    // Tombstone sets expiresAt in DynamoDB
+    const deletedAt = '2026-11-29T12:00:00.000Z';
+    const res2 = await nutritionHandler({
+      headers: { 'x-api-key': 'secret-123' },
+      requestContext: { http: { method: 'POST' } },
+      isBase64Encoded: false,
+      body: JSON.stringify({
+        cursors: { recipes: body.cursors.recipes },
+        changes: {
+          profiles: [],
+          foods: [],
+          logs: [],
+          recipes: [{ ...baseRecipe, deletedAt, updatedAt: deletedAt }]
+        },
+        pullLogsFor: []
+      })
+    } as never) as { statusCode: number; body: string };
+
+    expect(res2.statusCode).toBe(200);
+    const stored = store.get(`RECIPE#${recipeId}`);
+    expect(stored?.deletedAt).toBe(deletedAt);
+    expect(typeof stored?.expiresAt).toBe('number');
+  });
+});

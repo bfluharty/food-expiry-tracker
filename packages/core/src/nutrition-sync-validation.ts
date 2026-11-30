@@ -1,7 +1,7 @@
 import { isValidIsoDate, todayInTimezone } from './dates.js';
 import { nutrientClass } from './nutrient-class.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
-import type { CatalogFood, LogEntry, NutritionSyncRequest, Profile } from './types.js';
+import type { CatalogFood, LogEntry, NutritionSyncRequest, Profile, Recipe } from './types.js';
 import { nutritionValidationError } from './nutrition-validation.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -29,19 +29,49 @@ function foodError(value: unknown): string | undefined {
 }
 function logError(value: unknown): string | undefined {
   const log = value as LogEntry;
-  if (!value || typeof value !== 'object' || !validId(log.id) || !validId(log.profileId) || !validId(log.foodId)) return 'must have UUID ids';
+  if (!value || typeof value !== 'object' || !validId(log.id) || !validId(log.profileId)) return 'must have UUID ids';
+  // Exactly one of foodId or recipeId must be present
+  const hasFoodId = log.foodId !== undefined;
+  const hasRecipeId = log.recipeId !== undefined;
+  if (hasFoodId === hasRecipeId) return 'must have exactly one of foodId or recipeId';
+  if (hasFoodId && !validId(log.foodId)) return 'must have UUID ids';
+  if (hasRecipeId && !validId(log.recipeId)) return 'must have UUID ids';
   if (typeof log.foodName !== 'string' || !log.foodName.trim() || log.foodName.length > 120) return 'has invalid food name';
   if (typeof log.date !== 'string' || !isValidIsoDate(log.date) || log.date > todayInTimezone()) return 'has invalid date';
-  if (typeof log.servings !== 'number' || !Number.isFinite(log.servings) || log.servings <= 0 || log.servings > 100 || Math.round(log.servings * 100) !== log.servings * 100) return 'has invalid servings';
+  if (typeof log.servings !== 'number' || !Number.isFinite(log.servings) || log.servings <= 0 || log.servings > 100 || Number(log.servings.toFixed(2)) !== log.servings) return 'has invalid servings';
   if (!validNumbers(log.totals) || !timestamp(log.loggedAt) || !timestamp(log.updatedAt) || (log.deletedAt && !timestamp(log.deletedAt))) return 'has invalid totals or timestamps';
+  if (log.partial !== undefined) {
+    if (!Array.isArray(log.partial) || log.partial.some((key) => !NUTRIENT_KEYS.includes(key as (typeof NUTRIENT_KEYS)[number]))) return 'has invalid partial keys';
+  }
   return sizeOk(log) ? undefined : 'exceeds 4 KB';
+}
+function recipeError(value: unknown): string | undefined {
+  const recipe = value as Recipe;
+  if (!value || typeof value !== 'object' || !validId(recipe.id)) return 'must have a UUID id';
+  if (typeof recipe.name !== 'string' || !recipe.name.trim() || recipe.name.length > 80) return 'must have a 1–80 character name';
+  if (typeof recipe.servings !== 'number' || !Number.isFinite(recipe.servings) || recipe.servings <= 0 || recipe.servings > 100 || Number(recipe.servings.toFixed(2)) !== recipe.servings) return 'has invalid servings';
+  if (!Array.isArray(recipe.ingredients) || recipe.ingredients.length < 1 || recipe.ingredients.length > 30) return 'must have 1–30 ingredients';
+  const foodIds = new Set<string>();
+  for (const ingredient of recipe.ingredients) {
+    if (!ingredient || typeof ingredient !== 'object' || !validId(ingredient.foodId)) return 'has ingredient with invalid foodId';
+    if (foodIds.has(ingredient.foodId)) return 'has repeated ingredient foodId';
+    foodIds.add(ingredient.foodId);
+    if (typeof ingredient.servings !== 'number' || !Number.isFinite(ingredient.servings) || ingredient.servings <= 0 || ingredient.servings > 1000 || Number(ingredient.servings.toFixed(3)) !== ingredient.servings) return 'has ingredient with invalid servings';
+  }
+  if (!timestamp(recipe.createdAt) || !timestamp(recipe.updatedAt) || (recipe.deletedAt && !timestamp(recipe.deletedAt))) return 'has invalid timestamps';
+  return sizeOk(recipe) ? undefined : 'exceeds 4 KB';
 }
 
 export function nutritionSyncRequestError(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return 'Request must be an object.';
   const request = value as NutritionSyncRequest;
   if (!request.cursors || !request.changes || !Array.isArray(request.pullLogsFor)) return 'Request must include cursors, changes, and pullLogsFor.';
-  const groups: [string, unknown[], (value: unknown) => string | undefined][] = [['profile', request.changes.profiles, profileError], ['food', request.changes.foods, foodError], ['log', request.changes.logs, logError]];
+  const groups: [string, unknown[], (value: unknown) => string | undefined][] = [
+    ['profile', request.changes.profiles, profileError],
+    ['food', request.changes.foods, foodError],
+    ['log', request.changes.logs, logError],
+    ['recipe', request.changes.recipes ?? [], recipeError]
+  ];
   for (const [label, records, check] of groups) {
     if (!Array.isArray(records) || records.length > 100) return `${label} changes must contain at most 100 records.`;
     for (const record of records) { const error = check(record); if (error) return `Invalid ${label}: ${error}.`; }

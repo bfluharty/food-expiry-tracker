@@ -21,7 +21,8 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Edit nutrition manually, track incomplete/pending items, and reuse corrected products across devices.
 - Track named household profiles, nutrient goals, daily food logs, and 7/30-day nutrition history.
 - Keep a household-wide catalog of pantry foods with nutrition independently of pantry quantities.
-- Export and import nutrition profiles, catalog foods, and log entries as a JSON backup.
+- Create household-wide recipes from catalog foods and log recipe servings in one step.
+- Export and import nutrition profiles, catalog foods, recipes, and log entries as a JSON backup.
 - Post an 08:00 America/New_York Slack digest of items in their effective notification window.
 - Keep the legacy unauthenticated CSV upload Function URL as an alternative server-side write path.
 
@@ -156,7 +157,7 @@ TypeScript is strict and targets ES2022 with NodeNext module resolution.
 
 ## PWA behavior
 
-The app uses IndexedDB database `food-expiry`, database version 4. It stores pantry `items` and `products` plus nutrition `profiles`, `foods`, and `logEntries`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Nutrition profiles and log entries use UUID IDs; catalog foods use deterministic barcode or name/category IDs.
+The app uses IndexedDB database `food-expiry`, database version 5. It stores pantry `items` and `products` plus nutrition `profiles`, `foods`, `recipes`, and `logEntries`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Nutrition profiles, recipes, and log entries use UUID IDs; catalog foods use deterministic barcode or name/category IDs.
 
 Local writes:
 
@@ -188,7 +189,7 @@ Browser persistence is not guaranteed. The Settings screen can request `navigato
 
 ## Nutrition storage and sync
 
-Nutrition tracking uses the separate `NutritionDataV1` DynamoDB table and the `/nutrition-sync` route on the existing sync Lambda. Profiles and catalog foods are household-wide; log entries are scoped by profile and sync cursor. Local writes remain in IndexedDB and are queued with `syncPending` until nutrition sync succeeds.
+Nutrition tracking uses the separate `NutritionDataV1` DynamoDB table and the `/nutrition-sync` route on the existing sync Lambda. Profiles, catalog foods, and recipes (`RECIPE/<recipeId>`) are household-wide; log entries are scoped by profile and sync cursor. Concurrent edits to one recipe on two devices use last-write-wins on `updatedAt`, keeping the later edit for the whole recipe. Local writes remain in IndexedDB and are queued with `syncPending` until nutrition sync succeeds.
 
 Log history is retained indefinitely by default. The server constant `LOG_RETENTION_MONTHS` defaults to `0`; set it above `0` to expire old log records through DynamoDB TTL. At 10 entries per day across 4 profiles, about a year of history is roughly 9 MB, so the retention setting is optional rather than a free-tier necessity.
 

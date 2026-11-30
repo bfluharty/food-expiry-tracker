@@ -124,10 +124,12 @@ export interface LogEntry {
   id: string;
   profileId: string;
   date: string;
-  foodId: string;
+  foodId?: string;
+  recipeId?: string;
   foodName: string;
   servings: number;
   totals: Partial<Record<NutrientKey, number>>;
+  partial?: NutrientKey[];
   loggedAt: string;
   updatedAt: string;
   deletedAt?: string;
@@ -135,9 +137,26 @@ export interface LogEntry {
   syncPending?: boolean;
 }
 
+export interface RecipeIngredient {
+  foodId: string;
+  servings: number;
+}
+
+export interface Recipe {
+  id: string;
+  name: string;
+  servings: number;
+  ingredients: RecipeIngredient[];
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  serverUpdatedAt?: string;
+  syncPending?: boolean;
+}
+
 export interface NutritionSyncRequest {
-  cursors: { profiles?: string; foods?: string; logs?: Record<string, string> };
-  changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[] };
+  cursors: { profiles?: string; foods?: string; logs?: Record<string, string>; recipes?: string };
+  changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[]; recipes: Recipe[] };
   pullLogsFor: string[];
   purgeProfileIds?: string[];
 }
