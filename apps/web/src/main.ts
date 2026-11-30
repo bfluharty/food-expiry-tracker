@@ -289,9 +289,14 @@ function render(): void {
   app!.innerHTML = `
     <header class="topbar">
       <a class="brand" href="#" data-tab="dashboard" aria-label="Pantry home"><span class="brand-mark">P</span><span>pantry<span class="brand-dot">.</span></span></a>
+      <nav class="top-nav" aria-label="Main navigation">
+        <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}>Overview</button>
+        <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}>My food</button>
+        <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}>Nutrition</button>
+      </nav>
       <div class="top-actions">
         <span class="sync-pill ${navigator.onLine ? '' : 'offline'}"><i></i>${navigator.onLine ? escapeHtml(state.syncStatus) : 'Offline'}</span>
-        <button class="icon-button" data-action="settings" aria-label="Settings" title="Settings">⚙</button>
+        <button class="icon-button ${state.tab === 'settings' ? 'selected' : ''}" data-action="settings" aria-label="Settings" title="Settings"${state.tab === 'settings' ? ' aria-current="page"' : ''}>⚙</button>
       </div>
     </header>
     <section class="page">
@@ -317,10 +322,10 @@ function render(): void {
       ${state.tab === 'nutrition' ? renderNutrition() : ''}
       ${state.tab === 'settings' ? renderSettings(lastSync, stale) : ''}
       <nav class="bottom-nav" aria-label="Main navigation">
-        <button class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"><span>⌂</span>Overview</button>
-        <button class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"><span>▤</span>My food</button>
-        <button class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"><span>♡</span>Nutrition</button>
-        <button class="${state.tab === 'settings' ? 'selected' : ''}" data-tab="settings"><span>⚙</span>Settings</button>
+        <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}><span>⌂</span>Overview</button>
+        <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}><span>▤</span>My food</button>
+        <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}><span>♡</span>Nutrition</button>
+        <button type="button" class="${state.tab === 'settings' ? 'selected' : ''}" data-tab="settings"${state.tab === 'settings' ? ' aria-current="page"' : ''}><span>⚙</span>Settings</button>
       </nav>
     </section>
     <dialog id="item-dialog"></dialog>
