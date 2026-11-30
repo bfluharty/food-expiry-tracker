@@ -348,6 +348,8 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrition-entries h2 { margin: 0 0 6px; }
 .nutrition-entries .food-name-button { justify-self: start; font-size: 12px; font-weight: 700; }
 .view-nutrition-link { display: block; margin-top: 14px; padding: 0; text-align: left; font-size: 12px; }
+.dialog-link-row { display: flex; gap: 20px; }
+.dialog-link-row .view-nutrition-link { margin-top: 14px; }
 .history-dropdown-wrap { display: flex; justify-content: center; width: 100%; margin: 20px 0 0; }
 .history-range-open { margin: 0 0 12px; }
 .history-dropdown {

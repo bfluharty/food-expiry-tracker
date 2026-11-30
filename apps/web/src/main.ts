@@ -138,6 +138,7 @@ let recipeEditorState: {
   returnTo?: 'log' | { kind: 'detail'; recipeId: string; entryId?: string };
 } | undefined;
 let recipeDetailEntryId: string | undefined;
+let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
 
 function alertWindow(): number {
   const parsed = Number(localStorage.getItem(settingKeys.window));
@@ -1066,7 +1067,7 @@ function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date
       <div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div>
       <label class="field-label" for="log-date">Date</label>
       <input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" />
-      <button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(recipe.id)}">View recipe</button>
+      <div class="dialog-link-row"><button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(recipe.id)}">View recipe</button><button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe-nutrition" data-id="${escapeHtml(recipe.id)}">View nutrition</button></div>
       ${hasUnresolved ? `<div class="notice warning">Waiting for ingredients to sync. <button type="button" class="text-button" data-action="retry-recipe-sync" data-id="${escapeHtml(recipe.id)}">Retry sync</button></div>` : ''}
       ${!hasUnresolved && !hasNutrition ? '<div class="notice warning">This recipe has no usable nutrition data and cannot be logged.</div>' : ''}
       <input type="hidden" id="log-recipe-id" value="${escapeHtml(recipe.id)}" />
@@ -1114,6 +1115,7 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
       <div class="dialog-heading"><div><p class="eyebrow">RECIPE</p><h2>${escapeHtml(recipe.name)}</h2></div><button type="button" class="close-button" data-action="${returnAction}">×</button></div>
       <p class="serving-summary">Makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}${entry ? ` · Logged: ${entry.servings} serving${entry.servings === 1 ? '' : 's'}` : ''}</p>
       <div class="recipe-ingredients-detail">${ingredientRows}</div>
+      <button type="button" class="text-button view-nutrition-link" data-action="view-recipe-nutrition" data-id="${escapeHtml(recipe.id)}">View nutrition</button>
       <div class="dialog-actions">
         <button type="button" class="button secondary" data-action="${returnAction}">${returnLabel}</button>
         <button type="button" class="button primary" data-action="edit-recipe-from-detail" data-id="${escapeHtml(recipe.id)}">Edit recipe</button>
@@ -1126,6 +1128,54 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
       returnToLogDialog();
     } else {
       recipeDetailEntryId = undefined;
+    }
+  };
+}
+
+function closeRecipeNutritionDialog(): void {
+  const returnTo = recipeNutritionReturnTo;
+  recipeNutritionReturnTo = undefined;
+  if (returnTo) {
+    showRecipeDetailDialog(returnTo.recipeId, returnTo.entryId);
+    return;
+  }
+  if (logDialogContext) {
+    returnToLogDialog();
+    return;
+  }
+  document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+}
+
+function showRecipeNutritionDialog(recipeId: string): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  const recipe = state.recipes.find((candidate) => candidate.id === recipeId);
+  if (!recipe || recipe.deletedAt) throw new Error('This recipe no longer exists.');
+  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
+  const calc = recipePerServing(recipe, foodMap);
+  const rows = NUTRIENT_REGISTRY
+    .filter((reg) => calc.perServing[reg.key] !== undefined)
+    .map((reg) => {
+      const perServing = calc.perServing[reg.key]!;
+      const whole = perServing * recipe.servings;
+      const dv = reg.dailyValue ? ` <small>${Math.round(perServing / reg.dailyValue * 100)}% DV</small>` : '';
+      return `<div class="label-row"><span>${escapeHtml(reg.label)}</span><strong>${formatNutrientValue(reg.key, perServing)} ${reg.unit}${dv}</strong><em>${formatNutrientValue(reg.key, whole)} ${reg.unit} whole recipe</em></div>`;
+    }).join('');
+  const backLabel = recipeNutritionReturnTo ? 'Back to recipe' : logDialogContext ? 'Back to logging' : 'Close';
+  dialog.innerHTML = `
+    <section class="nutrition-detail-dialog recipe-nutrition-dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">RECIPE NUTRITION</p><h2>${escapeHtml(recipe.name)}</h2></div><button type="button" class="close-button" data-action="close-recipe-nutrition">×</button></div>
+      <p class="serving-summary">Values per serving · Recipe makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}</p>
+      ${calc.unresolved.length > 0 ? `<div class="notice warning">Waiting for ingredients to sync. <button type="button" class="text-button" data-action="retry-recipe-sync" data-id="${escapeHtml(recipe.id)}">Retry sync</button></div>` : ''}
+      ${calc.unresolved.length === 0 && calc.partial.length > 0 ? '<p class="settings-copy">Some nutrients only reflect ingredients that report them.</p>' : ''}
+      ${rows ? `<div class="nutrition-label-table">${rows}</div>` : calc.unresolved.length === 0 ? '<p class="empty-note">No nutrient values are available for this recipe.</p>' : ''}
+      <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-recipe-nutrition">${backLabel}</button></div>
+    </section>`;
+  dialog.showModal();
+  dialog.oncancel = (event) => {
+    if (recipeNutritionReturnTo || logDialogContext) {
+      event.preventDefault();
+      closeRecipeNutritionDialog();
     }
   };
 }
@@ -1505,7 +1555,13 @@ app.addEventListener('click', async (event) => {
       await syncWhenConfigured();
       if (id) {
         const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
-        if (recipe) showLogRecipeDialog(recipe, document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1', document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate);
+        if (recipe) {
+          if (document.querySelector('#item-dialog .recipe-nutrition-dialog')) {
+            showRecipeNutritionDialog(recipe.id);
+          } else {
+            showLogRecipeDialog(recipe, document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1', document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate);
+          }
+        }
       }
       return;
     } else if (action === 'edit-log' && id) {
@@ -1706,6 +1762,21 @@ app.addEventListener('click', async (event) => {
       logDialogContext = { recipeId: id, servings, date, ...(entryId ? { entryId } : {}) };
       showRecipeDetailDialog(id, entryId || undefined);
       return;
+    } else if (action === 'view-log-recipe-nutrition' && id) {
+      const servings = document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1';
+      const date = document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate;
+      const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
+      logDialogContext = { recipeId: id, servings, date, ...(entryId ? { entryId } : {}) };
+      recipeNutritionReturnTo = undefined;
+      showRecipeNutritionDialog(id);
+      return;
+    } else if (action === 'view-recipe-nutrition' && id) {
+      recipeNutritionReturnTo = { recipeId: id, entryId: recipeDetailEntryId };
+      showRecipeNutritionDialog(id);
+      return;
+    } else if (action === 'close-recipe-nutrition') {
+      closeRecipeNutritionDialog();
+      return;
     } else if (action === 'return-to-log') {
       returnToLogDialog();
       return;
@@ -1740,6 +1811,7 @@ app.addEventListener('click', async (event) => {
       editingCatalogFoodId = undefined;
       recipeEditorState = undefined;
       recipeDetailEntryId = undefined;
+      recipeNutritionReturnTo = undefined;
       clearActiveFormDraft();
       dialog?.close();
       return;
@@ -1946,6 +2018,7 @@ app.addEventListener('submit', async (event) => {
         await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), loggedAt: now, updatedAt: now });
       }
       logDialogContext = undefined;
+      recipeNutritionReturnTo = undefined;
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       await reload(); scheduleSync();
     } catch (error) { showError(error); }
