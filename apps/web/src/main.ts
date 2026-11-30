@@ -1113,9 +1113,9 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
       <div class="dialog-heading"><div><p class="eyebrow">RECIPE</p><h2>${escapeHtml(recipe.name)}</h2></div><button type="button" class="close-button" data-action="${returnAction}">×</button></div>
+      <button type="button" class="text-button view-nutrition-link" data-action="view-recipe-nutrition" data-id="${escapeHtml(recipe.id)}">View nutrition</button>
       <p class="serving-summary">Makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}${entry ? ` · Logged: ${entry.servings} serving${entry.servings === 1 ? '' : 's'}` : ''}</p>
       <div class="recipe-ingredients-detail">${ingredientRows}</div>
-      <button type="button" class="text-button view-nutrition-link" data-action="view-recipe-nutrition" data-id="${escapeHtml(recipe.id)}">View nutrition</button>
       <div class="dialog-actions">
         <button type="button" class="button secondary" data-action="${returnAction}">${returnLabel}</button>
         <button type="button" class="button primary" data-action="edit-recipe-from-detail" data-id="${escapeHtml(recipe.id)}">Edit recipe</button>
