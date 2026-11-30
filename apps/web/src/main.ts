@@ -425,6 +425,7 @@ function renderItems(active: FoodItem[]): string {
 function renderNutrition(): string {
   const profile = state.profile!;
   const entries = state.entries.filter((entry) => entry.date === state.nutritionDate && !entry.deletedAt);
+  const canCopyEntries = state.nutritionDate !== today();
   const totals = dayTotals(entries);
   const tracked = (key: NutrientKey) => nutrientClass[key] === 'monitor'
     ? profile.monitored.includes(key) : profile.targets[key] !== undefined;
@@ -441,7 +442,12 @@ function renderNutrition(): string {
     const keys = group.keys.filter(tracked);
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
   }).join('');
-  return `<section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section><div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}<section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><button type="button" class="food-name-button" data-action="entry-nutrition" data-id="${escapeHtml(entry.foodId)}">${escapeHtml(entry.foodName)}</button><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${entry.totals.calories === undefined ? '—' : `${Math.round(entry.totals.calories)} kcal`}</span><div class="row-actions"><button class="text-button" data-action="edit-log" data-id="${entry.id}">Edit</button><button class="text-button" data-action="delete-log" data-id="${entry.id}">Delete</button></div></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>${renderHistory(profile, tracked)}`;
+  return `
+    <section class="nutrition-header"><div><p class="eyebrow">${escapeHtml(profile.name.toUpperCase())}</p><h2>Nutrition</h2></div><button class="button primary" data-action="log-food">Log food</button></section>
+    <div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>
+    ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}
+    <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? entries.map((entry) => `<div class="nutrition-row"><button type="button" class="food-name-button" data-action="entry-nutrition" data-id="${escapeHtml(entry.foodId)}">${escapeHtml(entry.foodName)}</button><span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}</span><div class="row-actions">${canCopyEntries ? `<button class="text-button" data-action="copy-log" data-id="${escapeHtml(entry.id)}">Copy</button>` : ''}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="text-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
+    ${renderHistory(profile, tracked)}`;
 }
 
 function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean): string {
@@ -1137,6 +1143,39 @@ app.addEventListener('click', async (event) => {
     } else if (action === 'edit-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id);
       if (entry) showLogEntryDialog(undefined, entry); return;
+    } else if (action === 'copy-log' && id) {
+      const entry = state.entries.find((candidate) => candidate.id === id);
+      if (!entry || entry.deletedAt || entry.date !== state.nutritionDate) {
+        throw new Error('The food log entry is no longer available.');
+      }
+      if (entry.date === today()) throw new Error('Entries can only be copied from another day.');
+      if (!state.profile) throw new Error('Choose a profile before copying a food log entry.');
+      const food = state.foods.find((candidate) => candidate.id === entry.foodId);
+      if (!food) throw new Error('The catalog food for this entry is no longer available.');
+      if (!Number.isFinite(entry.servings) || entry.servings <= 0 || entry.servings > 100
+        || Math.round(entry.servings * 100) !== entry.servings * 100) {
+        throw new Error('This entry has an invalid number of servings and cannot be copied.');
+      }
+      const todaysEntries = await repository.listLogEntries(state.profile.id, today());
+      if (todaysEntries.filter((candidate) => !candidate.deletedAt).length >= 100) {
+        throw new Error('Today can contain at most 100 entries.');
+      }
+      const now = new Date().toISOString();
+      await repository.saveLogEntry({
+        id: crypto.randomUUID(),
+        profileId: state.profile.id,
+        date: today(),
+        foodId: food.id,
+        foodName: food.name,
+        servings: entry.servings,
+        totals: logTotals(food, entry.servings),
+        loggedAt: now,
+        updatedAt: now
+      });
+      await reload();
+      scheduleSync();
+      flash(`Copied ${food.name} to today.`);
+      return;
     } else if (action === 'delete-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id); if (!entry) return;
       const now = new Date().toISOString(); await repository.saveLogEntry({ ...entry, deletedAt: now, updatedAt: now }); await reload(); return;
