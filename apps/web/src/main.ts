@@ -36,7 +36,7 @@ import {
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
 import { openBarcodeScanner } from './scanner.js';
 import { resolveBarcode, resolvePendingNutrition } from './resolver.js';
-import { nutritionCardHtml, nutritionDetailHtml, nutritionEditorHtml, nutritionIndicator } from './nutrition-ui.js';
+import { foodEditorHtml, nutritionCardHtml, nutritionDetailHtml, nutritionEditorHtml, nutritionIndicator } from './nutrition-ui.js';
 import { recognizeNutritionLabel } from './nutrition-ocr.js';
 import './styles.css';
 
@@ -138,6 +138,7 @@ let recipeEditorState: {
   returnTo?: 'log' | { kind: 'detail'; recipeId: string; entryId?: string };
 } | undefined;
 let recipeDetailEntryId: string | undefined;
+let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
 let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
 
 function alertWindow(): number {
@@ -878,6 +879,44 @@ function catalogFoodInput(form: HTMLFormElement): CatalogFood {
   };
 }
 
+function nutritionFromForm(form: HTMLFormElement, prior?: NutritionData): NutritionData {
+  const amount = Number((form.querySelector('#nutrition-serving-amount') as HTMLInputElement)?.value);
+  const unit = (form.querySelector('#nutrition-serving-unit') as HTMLSelectElement)?.value as NutritionData['serving']['unit'];
+  const text = (form.querySelector('#nutrition-serving-text') as HTMLInputElement)?.value.trim();
+  const servingsRaw = (form.querySelector('#nutrition-servings') as HTMLInputElement)?.value.trim();
+  const servings = servingsRaw ? Number(servingsRaw) : undefined;
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Serving amount must be greater than zero.');
+  if (unit !== 'g' && unit !== 'ml' && unit !== 'other') throw new Error('Choose a valid serving unit.');
+  if (servings !== undefined && (!Number.isFinite(servings) || servings <= 0 || servings > 1000)) {
+    throw new Error('Servings per container must be greater than zero.');
+  }
+  const perServing: NutritionData['perServing'] = {};
+  const edited: NutrientKey[] = [];
+  for (const entry of NUTRIENT_REGISTRY) {
+    const input = form.querySelector(`[data-nutrient="${entry.key}"]`) as HTMLInputElement | null;
+    const raw = input?.value.trim() ?? '';
+    if (raw) {
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < 0) throw new Error(`${entry.label} must be a non-negative number.`);
+      perServing[entry.key] = value;
+      edited.push(entry.key);
+    }
+  }
+  return {
+    v: 1,
+    source: prior?.source && prior.source !== 'manual' ? prior.source : 'manual',
+    fetchedAt: new Date().toISOString(),
+    serving: {
+      amount,
+      unit,
+      ...(text ? { text } : {})
+    },
+    ...(servings ? { servingsPerContainer: servings, servingsBasis: 'user' } : {}),
+    perServing,
+    ...(edited.length ? { edited } : {})
+  };
+}
+
 function formInput(form: HTMLFormElement): FoodItemInput {
   const data = new FormData(form);
   const name = String(data.get('name') ?? '').trim();
@@ -967,28 +1006,28 @@ function showGoalsDialog(profile?: Profile): void {
   dialog.showModal();
 }
 
+function logFoodRowHtml(food: CatalogFood): string {
+  return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><small>${escapeHtml(food.category ?? 'Catalog food')}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-food" data-id="${escapeHtml(food.id)}">Edit</button><button type="button" class="text-button" data-action="delete-food" data-id="${escapeHtml(food.id)}">Delete</button></div></div>`;
+}
+
 function renderLogFoodsBody(search: string): string {
   const needle = search.trim().toLowerCase();
-  const activeRecipes = state.recipes.filter((recipe) => !recipe.deletedAt);
+  const activeFoods = state.foods.filter((food) => !food.deletedAt);
   const recentKeys = [...new Map(state.entries
-    .filter((entry) => !entry.deletedAt && entry.profileId === state.profile?.id)
+    .filter((entry) => !entry.deletedAt && entry.profileId === state.profile?.id && entry.foodId && !entry.recipeId)
     .sort((a, b) => b.loggedAt.localeCompare(a.loggedAt))
-    .map((entry) => [entry.recipeId ? `recipe:${entry.recipeId}` : `food:${entry.foodId ?? ''}`, entry])).keys()];
+    .map((entry) => [`food:${entry.foodId}`, entry])).keys()];
   const recentRows = recentKeys
     .map((key) => {
-      if (key.startsWith('recipe:')) {
-        const recipe = activeRecipes.find((r) => r.id === key.slice(7));
-        return recipe ? `<button type="button" class="nutrition-row log-food-row" data-action="log-select-recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)} <span class="recipe-badge">Recipe</span></strong><span>${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} →</span></button>` : '';
-      }
-      const food = state.foods.find((f) => f.id === key.slice(5));
-      return food ? `<button type="button" class="nutrition-row log-food-row" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><span>${escapeHtml(food.category ?? 'Catalog food')} →</span></button>` : '';
+      const food = activeFoods.find((f) => f.id === key.slice(5));
+      return food ? logFoodRowHtml(food) : '';
     })
     .filter(Boolean)
     .slice(0, 20)
     .join('');
-  const foods = state.foods.filter((food) => !needle || food.name.toLowerCase().includes(needle));
+  const foods = activeFoods.filter((food) => !needle || food.name.toLowerCase().includes(needle));
   const foodRows = foods.length
-    ? foods.map((food) => `<button type="button" class="nutrition-row log-food-row" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><span>${escapeHtml(food.category ?? 'Catalog food')} →</span></button>`).join('')
+    ? foods.map(logFoodRowHtml).join('')
     : '<p class="empty-note">No matching catalog foods.</p>';
   return `${!needle && recentRows ? `<h3>Recent</h3>${recentRows}<h3>All foods</h3>` : ''}<div id="log-food-results">${foodRows}</div>`;
 }
@@ -1034,6 +1073,27 @@ function showLogDialog(search = ''): void {
     </section>`;
   dialog.showModal();
   dialog.querySelector<HTMLInputElement>(`#${searchId}`)?.focus();
+}
+
+function showFoodEditor(): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog || !foodEditorState) return;
+  const food = state.foods.find((candidate) => candidate.id === foodEditorState!.foodId);
+  if (!food) {
+    foodEditorState = undefined;
+    showLogDialog();
+    return;
+  }
+  dialog.innerHTML = foodEditorHtml(food);
+  dialog.showModal();
+  dialog.oncancel = (event) => {
+    event.preventDefault();
+    const returnTo = foodEditorState?.returnTo;
+    foodEditorState = undefined;
+    if (returnTo === 'log') showLogDialog();
+    else dialog.close();
+  };
+  dialog.querySelector<HTMLInputElement>('#food-name')?.focus();
 }
 
 function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: number | string = entry?.servings ?? 1, date = entry?.date ?? state.nutritionDate): void {
@@ -1255,7 +1315,7 @@ function showRecipeEditor(): void {
 
 function renderIngredientPickerResults(search: string): string {
   const needle = search.trim().toLowerCase();
-  const foods = state.foods.filter((food) => !needle || food.name.toLowerCase().includes(needle));
+  const foods = state.foods.filter((food) => !food.deletedAt && (!needle || food.name.toLowerCase().includes(needle)));
   return foods.length
     ? foods.map((food) => `<button type="button" class="nutrition-row log-food-row" data-action="recipe-pick-ingredient" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><span>${escapeHtml(food.category ?? 'Catalog food')} →</span></button>`).join('')
     : '<p class="empty-note">No matching catalog foods.</p>';
@@ -1472,7 +1532,7 @@ app.addEventListener('click', async (event) => {
       showSyncSettingsDialog();
       return;
     } else if (action === 'log-food') {
-      if (!state.foods.length && !state.recipes.some((r) => !r.deletedAt)) {
+      if (!state.foods.some((food) => !food.deletedAt) && !state.recipes.some((r) => !r.deletedAt)) {
         throw new Error('Foods appear after you add nutrition to pantry items.');
       }
       showLogDialog(); return;
@@ -1523,6 +1583,30 @@ app.addEventListener('click', async (event) => {
       await reload();
       scheduleSync();
       showLogDialog(document.querySelector<HTMLInputElement>('#log-recipe-search')?.value ?? '');
+      return;
+    } else if (action === 'edit-food' && id) {
+      const food = state.foods.find((candidate) => candidate.id === id);
+      if (!food) throw new Error('This food no longer exists.');
+      foodEditorState = { foodId: food.id, returnTo: 'log' };
+      showFoodEditor(); return;
+    } else if (action === 'delete-food' && id) {
+      const food = state.foods.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!food) return;
+      const usedBy = state.recipes.filter((recipe) => !recipe.deletedAt && recipe.ingredients.some((ingredient) => ingredient.foodId === id));
+      const recipeNote = usedBy.length
+        ? ` ${usedBy.length} recipe${usedBy.length === 1 ? '' : 's'} use${usedBy.length === 1 ? 's' : ''} it (${usedBy.map((recipe) => recipe.name).join(', ')}); they will keep working.`
+        : '';
+      if (!window.confirm(`Delete food "${food.name}"?${recipeNote} Past entries stay as logged.`)) return;
+      await repository.deleteFood(food.id);
+      await reload();
+      scheduleSync();
+      showLogDialog(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
+      return;
+    } else if (action === 'cancel-food-editor') {
+      const returnTo = foodEditorState?.returnTo;
+      foodEditorState = undefined;
+      if (returnTo === 'log') showLogDialog();
+      else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
     } else if (action === 'recipe-add-ingredient') {
       showRecipeIngredientPicker(); return;
@@ -2100,47 +2184,13 @@ app.addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
       const form = event.target;
-      const amount = Number((form.querySelector('#nutrition-serving-amount') as HTMLInputElement)?.value);
-      const unit = (form.querySelector('#nutrition-serving-unit') as HTMLSelectElement)?.value as NutritionData['serving']['unit'];
-      const text = (form.querySelector('#nutrition-serving-text') as HTMLInputElement)?.value.trim();
-      const servingsRaw = (form.querySelector('#nutrition-servings') as HTMLInputElement)?.value.trim();
-      const servings = servingsRaw ? Number(servingsRaw) : undefined;
-      if (!Number.isFinite(amount) || amount <= 0) throw new Error('Serving amount must be greater than zero.');
-      if (unit !== 'g' && unit !== 'ml' && unit !== 'other') throw new Error('Choose a valid serving unit.');
-      if (servings !== undefined && (!Number.isFinite(servings) || servings <= 0 || servings > 1000)) {
-        throw new Error('Servings per container must be greater than zero.');
-      }
-      const perServing: NutritionData['perServing'] = {};
-      const edited: NutrientKey[] = [];
-      for (const entry of NUTRIENT_REGISTRY) {
-        const input = form.querySelector(`[data-nutrient="${entry.key}"]`) as HTMLInputElement | null;
-        const raw = input?.value.trim() ?? '';
-        if (raw) {
-          const value = Number(raw);
-          if (!Number.isFinite(value) || value < 0) throw new Error(`${entry.label} must be a non-negative number.`);
-          perServing[entry.key] = value;
-          edited.push(entry.key);
-        }
-      }
       const existing = state.editingId ? state.items.find((item) => item.id === state.editingId) : undefined;
       const catalogFood = editingCatalogFoodId
         ? state.foods.find((food) => food.id === editingCatalogFoodId)
         : undefined;
       if (editingCatalogFoodId && !catalogFood) throw new Error('The nutrition information for this food is no longer available.');
       const prior = existing?.nutrition ?? catalogFood?.nutrition ?? scannedNutrition;
-      const nutrition: NutritionData = {
-        v: 1,
-        source: prior?.source && prior.source !== 'manual' ? prior.source : 'manual',
-        fetchedAt: new Date().toISOString(),
-        serving: {
-          amount,
-          unit,
-          ...(text ? { text } : {})
-        },
-        ...(servings ? { servingsPerContainer: servings, servingsBasis: 'user' } : {}),
-        perServing,
-        ...(edited.length ? { edited } : {})
-      };
+      const nutrition = nutritionFromForm(form, prior);
       if (catalogFood) {
         await repository.saveFood({ ...catalogFood, nutrition, updatedAt: new Date().toISOString() });
         scheduleSync();
@@ -2165,12 +2215,41 @@ app.addEventListener('submit', async (event) => {
         scannedNutrition = nutrition;
         scannedServingsBasis = 'user';
         if (pendingItemDraft) {
-          pendingItemDraft.servingsPerContainer = servings?.toString() ?? '';
+          pendingItemDraft.servingsPerContainer = nutrition.servingsPerContainer?.toString() ?? '';
         }
         showItemDialog();
         pendingItemDraft = undefined;
       }
       state.notice = 'Nutrition has been saved.';
+    } catch (error) {
+      showError(error);
+    }
+    return;
+  }
+  if (event.target instanceof HTMLFormElement && event.target.id === 'food-form') {
+    event.preventDefault();
+    try {
+      clearError();
+      const editing = foodEditorState;
+      if (!editing) throw new Error('The food editor is no longer available.');
+      const food = state.foods.find((candidate) => candidate.id === editing.foodId);
+      if (!food) throw new Error('This food no longer exists.');
+      const form = event.target;
+      const name = (form.querySelector('#food-name') as HTMLInputElement)?.value.trim() ?? '';
+      const category = (form.querySelector('#food-category') as HTMLSelectElement)?.value ?? '';
+      const validCategory = FOOD_CATEGORIES.find((candidate) => candidate === category);
+      if (!name || name.length > 120) throw new Error('Enter a food name of 1–120 characters.');
+      if (!validCategory || validCategory === 'Medicine') throw new Error('Choose a valid food category.');
+      const nutrition = nutritionFromForm(form, food.nutrition);
+      const { deletedAt: _deletedAt, ...rest } = food;
+      const updated: CatalogFood = { ...rest, name, category: validCategory, nutrition, updatedAt: new Date().toISOString() };
+      await repository.saveFood(updated);
+      scheduleSync();
+      clearActiveFormDraft();
+      foodEditorState = undefined;
+      await reload();
+      state.notice = 'Food saved.';
+      showLogDialog();
     } catch (error) {
       showError(error);
     }

@@ -103,6 +103,7 @@ export interface CatalogFood {
   nutrition: NutritionData;
   createdAt: string;
   updatedAt: string;
+  deletedAt?: string;
   serverUpdatedAt?: string;
   syncPending?: boolean;
 }

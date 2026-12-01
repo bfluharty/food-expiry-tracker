@@ -90,6 +90,13 @@ describe('recipes core', () => {
     expect(result.partial).toEqual([]);
   });
 
+  it('resolves ingredients whose catalog food is deleted', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, { ...oats, deletedAt: now }], [foodId2, milk]]);
+    const result = recipePerServing(baseRecipe, foods);
+    expect(result.unresolved).toEqual([]);
+    expect(result.perServing.calories).toBe(172.5);
+  });
+
   it('reports unresolved ingredients and returns empty perServing', () => {
     const foods = new Map<string, CatalogFood>([[foodId1, oats]]);
     const result = recipePerServing(baseRecipe, foods);
@@ -311,5 +318,82 @@ describe('/nutrition-sync recipes handler', () => {
     const stored = store.get(`RECIPE#${recipeId}`);
     expect(stored?.deletedAt).toBe(deletedAt);
     expect(typeof stored?.expiresAt).toBe('number');
+  });
+
+  it('keeps catalog food tombstones permanently and propagates them to other devices', async () => {
+    const store = new Map<string, Record<string, unknown>>();
+    const sendMock = vi.fn(async (command: { input: Record<string, unknown> }) => {
+      const name = command.constructor.name;
+      if (name === 'GetCommand') {
+        const key = command.input.Key as { pk: string; sk: string };
+        return { Item: store.get(`${key.pk}#${key.sk}`) };
+      }
+      if (name === 'PutCommand') {
+        const item = command.input.Item as { pk: string; sk: string; updatedAt: string };
+        const existing = store.get(`${item.pk}#${item.sk}`);
+        if (existing && (existing.updatedAt as string) >= item.updatedAt) {
+          const err = new Error('Condition failed');
+          err.name = 'ConditionalCheckFailedException';
+          throw err;
+        }
+        store.set(`${item.pk}#${item.sk}`, item);
+        return {};
+      }
+      if (name === 'QueryCommand') {
+        const vals = command.input.ExpressionAttributeValues as { ':pk': string; ':floor'?: string };
+        const items = [...store.values()].filter((item) =>
+          item.pk === vals[':pk'] && (!vals[':floor'] || (item.serverUpdatedAt as string) > vals[':floor'])
+        );
+        return { Items: items };
+      }
+      return {};
+    });
+
+    vi.resetModules();
+    vi.doMock('@aws-sdk/lib-dynamodb', () => ({
+      DynamoDBDocumentClient: { from: () => ({ send: sendMock }) },
+      GetCommand: class GetCommand { constructor(public input: Record<string, unknown>) {} },
+      PutCommand: class PutCommand { constructor(public input: Record<string, unknown>) {} },
+      QueryCommand: class QueryCommand { constructor(public input: Record<string, unknown>) {} },
+      BatchWriteCommand: class BatchWriteCommand { constructor(public input: Record<string, unknown>) {} }
+    }));
+    vi.doMock('../services/aws/src/shared/sync-auth.js', () => ({
+      constantTimeEqual: (a: string, b: string) => a === b,
+      getSyncSecret: async () => 'secret-123'
+    }));
+
+    const { nutritionHandler } = await import('../services/aws/src/sync/nutrition-handler.js');
+
+    const deletedAt = '2026-11-29T12:00:00.000Z';
+    const tombstone = { ...oats, deletedAt, updatedAt: deletedAt };
+    const post = (body: unknown) => nutritionHandler({
+      headers: { 'x-api-key': 'secret-123' },
+      requestContext: { http: { method: 'POST' } },
+      isBase64Encoded: false,
+      body: JSON.stringify(body)
+    } as never) as Promise<{ statusCode: number; body: string }>;
+
+    const res = await post({
+      cursors: {},
+      changes: { profiles: [], foods: [tombstone], logs: [] },
+      pullLogsFor: []
+    });
+    expect(res.statusCode).toBe(200);
+
+    // Food tombstones get no expiresAt, unlike log/profile/recipe tombstones.
+    const stored = store.get(`FOOD#${foodId1}`);
+    expect(stored?.deletedAt).toBe(deletedAt);
+    expect(stored?.expiresAt).toBeUndefined();
+
+    // A second device pulling foods receives the tombstone.
+    const cursor = (JSON.parse(res.body).cursors as { foods: string }).foods;
+    const pull = await post({
+      cursors: { foods: cursor },
+      changes: { profiles: [], foods: [], logs: [] },
+      pullLogsFor: []
+    });
+    expect(pull.statusCode).toBe(200);
+    const pulled = (JSON.parse(pull.body).changes as { foods: CatalogFood[] }).foods;
+    expect(pulled.some((food) => food.id === foodId1 && food.deletedAt === deletedAt)).toBe(true);
   });
 });

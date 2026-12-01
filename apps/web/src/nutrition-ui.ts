@@ -1,4 +1,5 @@
 import {
+  FOOD_CATEGORIES,
   NUTRIENT_REGISTRY,
   formatNutrientValue,
   nutritionState,
@@ -86,27 +87,52 @@ export function nutritionDetailHtml(item: FoodItem | CatalogFood): string {
     </section>`;
 }
 
-export function nutritionEditorHtml(item?: FoodItem | CatalogFood, draft?: NutritionData, notice?: string): string {
-  const nutrition = draft ?? item?.nutrition;
-  const groups = ['macro', 'vitamin', 'mineral', 'other'] as const;
-  const title = item ? 'Edit nutrition' : 'Add nutrition';
+function servingFieldsHtml(nutrition?: NutritionData): string {
   return `
-    <form id="nutrition-form" class="nutrition-editor">
-      <div class="dialog-heading"><div><p class="eyebrow">PER-SERVING VALUES</p><h2>${title}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
-      ${notice ? `<p class="nutrition-ocr-note">${escapeNutrition(notice)}</p>` : ''}
       <div class="form-pair">
         <div><label class="field-label" for="nutrition-serving-amount">Serving amount</label><input id="nutrition-serving-amount" class="text-field" type="number" min="0.01" step="0.01" value="${nutrition?.serving.amount ?? ''}" /></div>
         <div><label class="field-label" for="nutrition-serving-unit">Serving unit</label><select id="nutrition-serving-unit" class="text-field"><option value="g" ${nutrition?.serving.unit === 'g' ? 'selected' : ''}>grams</option><option value="ml" ${nutrition?.serving.unit === 'ml' ? 'selected' : ''}>milliliters</option><option value="other" ${nutrition?.serving.unit === 'other' ? 'selected' : ''}>other</option></select></div>
       </div>
       <label class="field-label" for="nutrition-serving-text">Serving description</label><input id="nutrition-serving-text" class="text-field" value="${escapeNutrition(nutrition?.serving.text ?? '')}" placeholder="e.g. 1 pouch (30 g)" />
-      <label class="field-label" for="nutrition-servings">Servings per container</label><input id="nutrition-servings" class="text-field" type="number" min="0.1" step="0.1" value="${nutrition?.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" />
-      ${groups.map((group) => `
+      <label class="field-label" for="nutrition-servings">Servings per container</label><input id="nutrition-servings" class="text-field" type="number" min="0.1" step="0.1" value="${nutrition?.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" />`;
+}
+
+function nutrientFieldsHtml(nutrition?: NutritionData): string {
+  const groups = ['macro', 'vitamin', 'mineral', 'other'] as const;
+  return groups.map((group) => `
         <fieldset class="nutrient-editor-group"><legend>${group === 'macro' ? 'Macros' : group === 'vitamin' ? 'Vitamins' : group === 'mineral' ? 'Minerals' : 'Other'}</legend>
           ${NUTRIENT_REGISTRY.filter((entry) => entry.group === group).map((entry) =>
             `<label class="nutrient-field"><span>${escapeNutrition(entry.label)} <small>${entry.unit}</small></span><input type="number" min="0" step="any" data-nutrient="${entry.key}" value="${nutrition?.perServing[entry.key] ?? ''}" placeholder="Unknown" /></label>`
           ).join('')}
-        </fieldset>`).join('')}
+        </fieldset>`).join('');
+}
+
+export function nutritionEditorHtml(item?: FoodItem | CatalogFood, draft?: NutritionData, notice?: string): string {
+  const nutrition = draft ?? item?.nutrition;
+  const title = item ? 'Edit nutrition' : 'Add nutrition';
+  return `
+    <form id="nutrition-form" class="nutrition-editor">
+      <div class="dialog-heading"><div><p class="eyebrow">PER-SERVING VALUES</p><h2>${title}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
+      ${notice ? `<p class="nutrition-ocr-note">${escapeNutrition(notice)}</p>` : ''}
+      ${servingFieldsHtml(nutrition)}
+      ${nutrientFieldsHtml(nutrition)}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">Save nutrition</button></div>
+    </form>`;
+}
+
+export function foodEditorHtml(food: CatalogFood): string {
+  const nutrition = food.nutrition;
+  const categories = FOOD_CATEGORIES.filter((category) => category !== 'Medicine');
+  return `
+    <form id="food-form" class="nutrition-editor">
+      <div class="dialog-heading"><div><p class="eyebrow">EDIT FOOD</p><h2>Edit food</h2></div><button type="button" class="close-button" data-action="cancel-food-editor" aria-label="Close">×</button></div>
+      <label class="field-label" for="food-name">Food name</label>
+      <input id="food-name" class="text-field" maxlength="120" value="${escapeNutrition(food.name)}" required />
+      <label class="field-label" for="food-category">Category</label>
+      <select id="food-category" class="text-field">${categories.map((category) => `<option value="${category}" ${food.category === category ? 'selected' : ''}>${category}</option>`).join('')}</select>
+      ${servingFieldsHtml(nutrition)}
+      ${nutrientFieldsHtml(nutrition)}
+      <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-food-editor">Cancel</button><button type="submit" class="button primary">Save food</button></div>
     </form>`;
 }
 

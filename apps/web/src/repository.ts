@@ -52,6 +52,17 @@ export class IndexedDbItemRepository implements ItemRepository {
   async pendingFoods(): Promise<CatalogFood[]> { const tx = (await openDatabase()).transaction('foods', 'readonly'); const rows = await request(tx.objectStore('foods').getAll()) as CatalogFood[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
   async applyRemoteFood(food: CatalogFood): Promise<void> { const tx = (await openDatabase()).transaction('foods', 'readwrite'); const current = await request(tx.objectStore('foods').get(food.id)) as CatalogFood | undefined; if (!current?.syncPending || current.updatedAt <= food.updatedAt) tx.objectStore('foods').put({ ...food, syncPending: false }); await transactionDone(tx); }
 
+  async deleteFood(id: string): Promise<void> {
+    const tx = (await openDatabase()).transaction('foods', 'readwrite');
+    const store = tx.objectStore('foods');
+    const food = await request(store.get(id)) as CatalogFood | undefined;
+    if (food && !food.deletedAt) {
+      const now = new Date().toISOString();
+      store.put({ ...food, deletedAt: now, updatedAt: now, syncPending: true });
+    }
+    await transactionDone(tx);
+  }
+
   async listLogEntries(profileId: string, date?: string): Promise<LogEntry[]> {
     const tx = (await openDatabase()).transaction('logEntries', 'readonly');
     const index = tx.objectStore('logEntries').index('profileDate');

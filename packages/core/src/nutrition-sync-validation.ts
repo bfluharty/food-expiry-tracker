@@ -23,7 +23,7 @@ function profileError(value: unknown): string | undefined {
 function foodError(value: unknown): string | undefined {
   const food = value as CatalogFood;
   if (!value || typeof value !== 'object' || !validId(food.id) || typeof food.name !== 'string' || !food.name.trim() || food.name.length > 120) return 'must have a UUID and non-empty name';
-  if (!timestamp(food.createdAt) || !timestamp(food.updatedAt)) return 'has invalid timestamps';
+  if (!timestamp(food.createdAt) || !timestamp(food.updatedAt) || (food.deletedAt && !timestamp(food.deletedAt))) return 'has invalid timestamps';
   const error = nutritionValidationError(food.nutrition); if (error) return error;
   return sizeOk(food) ? undefined : 'exceeds 4 KB';
 }

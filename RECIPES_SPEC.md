@@ -60,7 +60,7 @@ interface RecipeIngredient {
 }
 ```
 
-Catalog foods are never deleted, so ingredient references do not dangle. A reference may be temporarily unresolvable on a device that has not yet synced that food (see section 7).
+Catalog foods can be soft-deleted, but the record (including nutrition) is retained, so ingredient references never dangle. A reference may be temporarily unresolvable on a device that has not yet synced that food (see section 7).
 
 ### 4.2 Log entry additions
 

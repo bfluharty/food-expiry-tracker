@@ -16,4 +16,16 @@ describe('nutrition sync validation', () => {
   it('rejects profile targets outside the allowed range', () => {
     expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [{ id, name: 'Alex', targets: { calories: 1_000_001 }, monitored: [], createdAt: now, updatedAt: now }], foods: [], logs: [] } })).toMatch(/invalid targets/i);
   });
+
+  it('accepts catalog food tombstones and rejects invalid deletedAt', () => {
+    const food = {
+      id, name: 'Oats', category: 'Grain',
+      nutrition: { v: 1, source: 'manual', fetchedAt: now, serving: { amount: 40, unit: 'g' }, perServing: { calories: 150 } },
+      createdAt: now, updatedAt: now
+    };
+    const check = (record: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [], foods: [record], logs: [] } });
+    expect(check(food)).toBeUndefined();
+    expect(check({ ...food, deletedAt: now })).toBeUndefined();
+    expect(check({ ...food, deletedAt: 'not-a-date' })).toMatch(/invalid timestamps/i);
+  });
 });

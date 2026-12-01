@@ -51,7 +51,8 @@ async function saveAll<T extends Profile | CatalogFood | LogEntry | Recipe>(reco
   }
 }
 function expiryFor(record: Profile | CatalogFood | LogEntry | Recipe): number | undefined {
-  if ('deletedAt' in record && record.deletedAt) return Math.floor((Date.parse(record.deletedAt) + 90 * 86_400_000) / 1000);
+  // Catalog food tombstones are kept permanently; other tombstones expire after 90 days.
+  if ('deletedAt' in record && record.deletedAt && !('nutrition' in record)) return Math.floor((Date.parse(record.deletedAt) + 90 * 86_400_000) / 1000);
   if (retentionMonths > 0 && 'profileId' in record) {
     const date = new Date(record.date + 'T00:00:00.000Z');
     if (!Number.isFinite(date.getTime())) date.setTime(Date.now());

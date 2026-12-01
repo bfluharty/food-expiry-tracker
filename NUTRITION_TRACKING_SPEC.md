@@ -79,10 +79,11 @@ interface CatalogFood {
   nutrition: NutritionData;    // reuse the existing type; perServing is what logging uses
   createdAt: string;
   updatedAt: string;           // ISO; last-write-wins
+  deletedAt?: string;          // soft-delete tombstone; kept permanently (no TTL)
 }
 ```
 
-Catalog foods are never deleted (no delete UI, no tombstones). The catalog is household-wide and shared by every profile.
+Catalog foods can be soft-deleted from the log dialog. A deleted food keeps its full record (including nutrition) and syncs like any other catalog change with last-write-wins on `updatedAt`. Deleted foods are hidden from the log picker, its Recent list, and the recipe ingredient picker, but still resolve for recipe calculations, past entries, Copy, and nutrition detail views. Re-adding a food with the same identity clears `deletedAt`. Deleting a catalog food never touches pantry items or quantities. The catalog is household-wide and shared by every profile.
 
 ### 6.2 Identity
 
