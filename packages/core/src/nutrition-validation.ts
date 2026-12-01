@@ -35,8 +35,8 @@ export function nutritionValidationError(value: unknown): string | undefined {
     && (typeof nutrition.servingsPerContainer !== 'number'
       || !Number.isFinite(nutrition.servingsPerContainer)
       || nutrition.servingsPerContainer <= 0
-      || nutrition.servingsPerContainer > 1000)) {
-    return 'Nutrition servingsPerContainer must be greater than 0 and at most 1000.';
+      || nutrition.servingsPerContainer > 100_000)) {
+    return 'Nutrition servingsPerContainer must be greater than 0 and at most 100000.';
   }
   if (nutrition.servingsBasis !== undefined
     && nutrition.servingsBasis !== 'label'

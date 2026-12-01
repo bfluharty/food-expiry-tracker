@@ -23,8 +23,9 @@ describe('nutrition validation', () => {
   });
 
   it('rejects oversized nutrition and invalid servings', () => {
-    expect(nutritionValidationError({ ...nutrition, servingsPerContainer: 1001 }))
-      .toContain('at most 1000');
+    expect(nutritionValidationError({ ...nutrition, servingsPerContainer: 100_001 }))
+      .toContain('at most 100000');
+    expect(nutritionValidationError({ ...nutrition, servingsPerContainer: 1135 })).toBeUndefined();
     expect(nutritionValidationError({
       ...nutrition,
       perServing: Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`key${index}`, index]))

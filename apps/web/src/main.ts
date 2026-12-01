@@ -2479,6 +2479,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 let syncTimer: number | undefined;
+const warnedNutritionSkips = new Set<string>();
 async function syncWhenConfigured(): Promise<void> {
   if (!navigator.onLine || !localStorage.getItem(settingKeys.endpoint) || !localStorage.getItem(settingKeys.secret)) return;
   try {
@@ -2549,7 +2550,7 @@ async function importNutrition(file: File): Promise<void> {
   await reload(); state.notice = 'Nutrition backup imported. Changes will sync when configured.'; render();
 }
 
-async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
+async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = []): Promise<void> {
   const [profiles, foods, recipes, logs] = await Promise.all([
     repository.pendingProfiles(),
     repository.pendingFoods(),
@@ -2562,6 +2563,27 @@ async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
   const recipeCursor = localStorage.getItem('food-expiry.nutrition-cursor.recipes') ?? undefined;
   const logCursor = activeProfileId ? localStorage.getItem(`food-expiry.nutrition-cursor.logs.${activeProfileId}`) ?? undefined : undefined;
   const purgeProfileIds = JSON.parse(localStorage.getItem('food-expiry.nutrition-purges') ?? '[]') as string[];
+  const syncable = <T>(type: 'profiles' | 'foods' | 'recipes' | 'logs', records: T[]): T[] =>
+    records.filter((record) => {
+      const invalid = nutritionSyncRequestError({
+        cursors: {},
+        changes: { profiles: [], foods: [], recipes: [], logs: [], [type]: [record] },
+        pullLogsFor: []
+      });
+      if (!invalid) return true;
+      const candidate = record as { name?: unknown; foodName?: unknown };
+      const label = typeof candidate.name === 'string' ? candidate.name : typeof candidate.foodName === 'string' ? candidate.foodName : 'unnamed record';
+      const entry = `${type.slice(0, -1)} "${label}"`;
+      if (!skipped.includes(entry)) skipped.push(entry);
+      console.warn(`Skipping ${type} record that failed sync validation: ${invalid}`, record);
+      return false;
+    });
+  const changes = {
+    profiles: syncable('profiles', profiles.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
+    foods: syncable('foods', foods.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
+    recipes: syncable('recipes', recipes.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
+    logs: syncable('logs', logs.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100)
+  };
   const request = {
     cursors: {
       ...(profileCursor ? { profiles: profileCursor } : {}),
@@ -2569,12 +2591,7 @@ async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
       ...(recipeCursor ? { recipes: recipeCursor } : {}),
       ...(activeProfileId && logCursor ? { logs: { [activeProfileId]: logCursor } } : {})
     },
-    changes: {
-      profiles: profiles.slice(0, 100).map(({ syncPending: _pending, ...record }) => record),
-      foods: foods.slice(0, 100).map(({ syncPending: _pending, ...record }) => record),
-      recipes: recipes.slice(0, 100).map(({ syncPending: _pending, ...record }) => record),
-      logs: logs.slice(0, 100).map(({ syncPending: _pending, ...record }) => record)
-    },
+    changes,
     pullLogsFor: activeProfileId ? [activeProfileId] : [],
     ...(purgeProfileIds.length ? { purgeProfileIds } : {})
   };
@@ -2596,8 +2613,16 @@ async function syncNutrition(endpoint: URL, secret: string): Promise<void> {
   if (result.cursors.recipes) localStorage.setItem('food-expiry.nutrition-cursor.recipes', result.cursors.recipes);
   for (const [profileId, cursor] of Object.entries(result.cursors.logs)) localStorage.setItem(`food-expiry.nutrition-cursor.logs.${profileId}`, cursor);
   if (result.purges) localStorage.setItem('food-expiry.nutrition-purges', JSON.stringify(purgeProfileIds.filter((id) => !result.purges?.[id])));
-  if (result.hasMore?.profiles || result.hasMore?.foods || result.hasMore?.recipes || Object.values(result.hasMore?.logs ?? {}).some(Boolean)) {
-    await syncNutrition(endpoint, secret);
+  const hasMore = result.hasMore?.profiles || result.hasMore?.foods || result.hasMore?.recipes || Object.values(result.hasMore?.logs ?? {}).some(Boolean);
+  if (hasMore) {
+    await syncNutrition(endpoint, secret, skipped);
+  } else if (skipped.length) {
+    state.syncStatus = 'Up to date (some items skipped)';
+    const fresh = skipped.filter((entry) => !warnedNutritionSkips.has(entry));
+    fresh.forEach((entry) => warnedNutritionSkips.add(entry));
+    if (fresh.length) {
+      flash(`${fresh.length} item${fresh.length === 1 ? '' : 's'} could not sync and ${fresh.length === 1 ? 'remains' : 'remain'} on this device only: ${fresh.join(', ')}.`);
+    }
   }
 }
 
