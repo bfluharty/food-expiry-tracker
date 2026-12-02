@@ -200,6 +200,7 @@ const state: {
   nutritionDate: string;
   historyDays?: 7 | 30;
   trendKey?: NutrientKey;
+  expandedNutrient?: NutrientKey;
   showArchived: boolean;
   category: string;
   sort: string;
@@ -572,11 +573,26 @@ function renderNutrition(): string {
   const nutrient = (key: NutrientKey): string => {
     const registry = NUTRIENT_REGISTRY.find((entry) => entry.key === key)!;
     const value = totals[key]; const goal = profile.targets[key]; const kind = nutrientClass[key];
-    if (value === undefined) return `<div class="nutrition-row"><strong>${registry.label}</strong><span>—</span></div>`;
-    if (kind === 'monitor') return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(value < 1 ? 2 : 1)} ${registry.unit}</span><div class="bar-track neutral"><i style="width:100%"></i></div></div>`;
-    const ratio = goal === 0 ? (value > 0 ? 1 : 0) : value / goal!;
-    const stateName = trackingStatus(profile, key, value);
-    return `<div class="nutrition-row"><strong>${registry.label}</strong><span>${value.toFixed(registry.unit === 'kcal' ? 0 : value < 1 ? 2 : 1)} / ${goal} ${registry.unit} · ${(ratio * 100).toFixed(0)}%</span><div class="bar-track ${stateName}"><i style="width:${Math.min(100, ratio * 100)}%"></i></div></div>`;
+    const expanded = state.expandedNutrient === key;
+    const caret = `<span class="nutrient-caret" aria-hidden="true">${expanded ? '▴' : '▾'}</span>`;
+    let row: string;
+    if (value === undefined) row = `<div class="nutrition-row nutrient-toggle"><strong>${registry.label}</strong><span>—</span>${caret}</div>`;
+    else if (kind === 'monitor') row = `<div class="nutrition-row nutrient-toggle"><strong>${registry.label}</strong><span>${value.toFixed(value < 1 ? 2 : 1)} ${registry.unit}</span><div class="bar-track neutral"><i style="width:100%"></i></div>${caret}</div>`;
+    else {
+      const ratio = goal === 0 ? (value > 0 ? 1 : 0) : value / goal!;
+      const stateName = trackingStatus(profile, key, value);
+      row = `<div class="nutrition-row nutrient-toggle"><strong>${registry.label}</strong><span>${value.toFixed(registry.unit === 'kcal' ? 0 : value < 1 ? 2 : 1)} / ${goal} ${registry.unit} · ${(ratio * 100).toFixed(0)}%</span><div class="bar-track ${stateName}"><i style="width:${Math.min(100, ratio * 100)}%"></i></div>${caret}</div>`;
+    }
+    if (!expanded) return `<div class="nutrition-toggle-wrap" data-action="toggle-nutrient" data-id="${key}" role="button" tabindex="0">${row}</div>`;
+    const ranked = entries
+      .map((entry) => ({ entry, amount: entry.totals[key] }))
+      .filter((item): item is { entry: LogEntry; amount: number } => item.amount !== undefined && item.amount > 0)
+      .sort((first, second) => second.amount - first.amount)
+      .slice(0, 5);
+    const contributors = ranked.length
+      ? ranked.map(({ entry, amount }) => `<div class="contributor-row"><span>${escapeHtml(entry.foodName)} · ${entry.servings} serving${entry.servings === 1 ? '' : 's'}</span><strong>${amount.toFixed(registry.unit === 'kcal' ? 0 : amount < 1 ? 2 : 1)} ${registry.unit}</strong></div>`).join('')
+      : '<p class="empty-note">No logged food contributes to this nutrient.</p>';
+    return `<div class="nutrition-toggle-wrap" data-action="toggle-nutrient" data-id="${key}" role="button" tabindex="0">${row}<div class="nutrient-dropdown" data-nutrient-dropdown><div class="contributor-row contributor-head"><span>Top contributors</span><button type="button" class="text-button" data-action="toggle-nutrient" data-id="${key}" aria-label="Collapse ${escapeHtml(registry.label)}">×</button></div>${contributors}</div></div>`;
   };
   const groups = nutrientGroups.map((group) => {
     const keys = group.keys.filter(tracked);
@@ -1641,6 +1657,9 @@ app.addEventListener('click', async (event) => {
       state.historyDays = 7; render(); return;
     } else if (action === 'hide-history') {
       state.historyDays = undefined; render(); return;
+    } else if (action === 'toggle-nutrient' && id) {
+      state.expandedNutrient = state.expandedNutrient === id ? undefined : id as NutrientKey;
+      render(); return;
     } else if (action === 'history-7') {
       state.historyDays = 7; render(); return;
     } else if (action === 'history-30') {
@@ -2162,6 +2181,14 @@ app.addEventListener('click', async (event) => {
     state.syncStatus = 'Sync issue';
     showError(error);
   }
+});
+
+app.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || !target.classList.contains('nutrition-toggle-wrap')) return;
+  event.preventDefault();
+  target.click();
 });
 
 app.addEventListener('submit', async (event) => {

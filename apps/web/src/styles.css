@@ -347,6 +347,17 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .bar-track.near i { background: #d7a143; }
 .bar-track.over i { background: #c8675a; }
 .nutrition-row .text-button { justify-self: end; }
+.nutrition-group .nutrition-toggle-wrap:last-child .nutrition-row { border-bottom: 0; }
+.nutrient-toggle-wrap { cursor: pointer; }
+.nutrient-toggle-wrap:focus-visible { outline: 2px solid #94b788; outline-offset: 2px; border-radius: 6px; }
+.nutrient-toggle { grid-template-columns: minmax(110px, 1fr) auto auto; }
+.nutrient-caret { grid-column: 3; grid-row: 1; color: #909a92; font-size: 10px; align-self: center; }
+.nutrient-dropdown { margin: 2px 0 10px; padding: 8px 12px 4px; border: 1px solid #eef0ea; border-radius: 10px; background: #fafbf8; }
+.contributor-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; font-size: 12px; color: #31483c; }
+.contributor-row span { color: #69786e; }
+.contributor-row strong { color: #35493d; white-space: nowrap; }
+.contributor-head { border-bottom: 1px solid #eef0ea; margin-bottom: 2px; padding-bottom: 8px; }
+.contributor-head .text-button { padding: 0 6px; font-size: 14px; line-height: 1; }
 .nutrition-entries { padding: 18px 20px 10px; }
 .nutrition-entries h2 { margin: 0 0 6px; }
 .nutrition-entries .food-name-button { justify-self: start; font-size: 12px; font-weight: 700; }
