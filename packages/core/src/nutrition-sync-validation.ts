@@ -1,4 +1,6 @@
 import { isValidIsoDate, todayInTimezone } from './dates.js';
+import { canonicalBarcode } from './barcode.js';
+import { foodIdForKey } from './catalog.js';
 import { nutrientClass } from './nutrient-class.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
 import type { CatalogFood, LogEntry, NutritionSyncRequest, Profile, Recipe } from './types.js';
@@ -23,6 +25,14 @@ function profileError(value: unknown): string | undefined {
 function foodError(value: unknown): string | undefined {
   const food = value as CatalogFood;
   if (!value || typeof value !== 'object' || !validId(food.id) || typeof food.name !== 'string' || !food.name.trim() || food.name.length > 120) return 'must have a UUID and non-empty name';
+  if (food.idKey !== undefined && (typeof food.idKey !== 'string' || !food.idKey || food.idKey.length > 200)) return 'has invalid idKey';
+  if (typeof food.idKey === 'string' && foodIdForKey(food.idKey) !== food.id) return 'has an id that does not match idKey';
+  if (food.barcode !== undefined && (typeof food.barcode !== 'string' || canonicalBarcode(food.barcode) !== food.barcode)) return 'must have a canonical barcode';
+  if (typeof food.idKey === 'string') {
+    if (!food.idKey.startsWith('bc:') && !food.idKey.startsWith('nm:')) return 'has invalid idKey';
+    if (food.idKey.startsWith('bc:') && food.barcode !== food.idKey.slice(3)) return 'has an idKey that does not match barcode';
+    if (food.idKey.startsWith('nm:') && food.barcode !== undefined) return 'has an idKey that does not match barcode';
+  }
   if (!timestamp(food.createdAt) || !timestamp(food.updatedAt) || (food.deletedAt && !timestamp(food.deletedAt))) return 'has invalid timestamps';
   const error = nutritionValidationError(food.nutrition); if (error) return error;
   return sizeOk(food) ? undefined : 'exceeds 4 KB';

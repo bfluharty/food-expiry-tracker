@@ -58,7 +58,7 @@ Resources:
           Projection:
             ProjectionType: ALL
           ProvisionedThroughput:
-            ReadCapacityUnits: 2
+            ReadCapacityUnits: 1
             WriteCapacityUnits: 4
       TimeToLiveSpecification:
         AttributeName: expiresAt

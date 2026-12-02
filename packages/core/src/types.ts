@@ -97,6 +97,7 @@ export interface SyncResponse {
 /** A household-wide food retained independently from pantry inventory. */
 export interface CatalogFood {
   id: string;
+  idKey?: string;
   name: string;
   category?: string;
   barcode?: string;

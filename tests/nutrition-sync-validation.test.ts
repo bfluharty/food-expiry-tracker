@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nutritionSyncRequestError } from '../packages/core/src/index.js';
+import { catalogIdKeyFor, foodIdForKey, nutritionSyncRequestError } from '../packages/core/src/index.js';
 
 const id = '550e8400-e29b-41d4-a716-446655440000';
 const now = '2026-11-28T12:00:00.000Z';
@@ -27,5 +27,23 @@ describe('nutrition sync validation', () => {
     expect(check(food)).toBeUndefined();
     expect(check({ ...food, deletedAt: now })).toBeUndefined();
     expect(check({ ...food, deletedAt: 'not-a-date' })).toMatch(/invalid timestamps/i);
+  });
+
+  it('verifies catalog food idKey hashes and canonical barcodes', () => {
+    const idKey = catalogIdKeyFor({ name: 'Oats', category: 'Grain' })!;
+    const food = {
+      id: foodIdForKey(idKey), idKey, name: 'Oats', category: 'Grain',
+      nutrition: { v: 1, source: 'manual', fetchedAt: now, serving: { amount: 40, unit: 'g' }, perServing: { calories: 150 } },
+      createdAt: now, updatedAt: now
+    };
+    const check = (record: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [], foods: [record], logs: [] } });
+    expect(check(food)).toBeUndefined();
+    expect(check({ ...food, id: '550e8400-e29b-41d4-a716-446655440001' })).toMatch(/idKey/i);
+    expect(check({ ...food, idKey: 'nm:rice|grain' })).toMatch(/idKey/i);
+    expect(check({ ...food, barcode: '123' })).toMatch(/canonical barcode/i);
+    expect(check({ ...food, barcode: '036000291452' })).toMatch(/canonical barcode/i);
+    expect(check({ ...food, barcode: '0036000291452' })).toMatch(/idKey/i);
+    const barcodeKey = catalogIdKeyFor({ name: 'Oats', category: 'Grain', barcode: '0036000291452' })!;
+    expect(check({ ...food, id: foodIdForKey(barcodeKey), idKey: barcodeKey, barcode: '0036000291452' })).toBeUndefined();
   });
 });

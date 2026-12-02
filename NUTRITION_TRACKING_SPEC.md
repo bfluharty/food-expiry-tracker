@@ -73,6 +73,7 @@ UI groups (in this order): Calories and macros; Essential fatty acids; Vitamins;
 ```ts
 interface CatalogFood {
   id: string;                  // deterministic, see 6.2
+  idKey?: string;              // identity key the id was derived from
   name: string;                // display name from the pantry item at last upsert
   category?: string;           // pantry category at last upsert
   barcode?: string;            // canonical barcode if known
@@ -87,10 +88,7 @@ Catalog foods can be soft-deleted from the log dialog. A deleted food keeps its 
 
 ### 6.2 Identity
 
-`id` is a deterministic UUIDv5-style ID (reuse the helper the upload Lambda already uses for natural keys) over:
-
-- `bc:<canonical barcode>` when the item has a barcode, otherwise
-- `nm:<trimmed lower-case name>|<lower-case category>`
+`idKey` is `bc:<canonical barcode>` when the item has a barcode that passes `canonicalBarcode`, otherwise `nm:<trimmed lower-case name>|<lower-case category>`. A missing, empty, null, or invalid barcode is treated as having no barcode. `id` is a deterministic UUIDv5-style hash of `idKey` (reuse the helper the upload Lambda already uses for natural keys), and `idKey` is stored on the record so the sync Lambda can verify the derivation.
 
 Determinism guarantees two devices creating the same food produce the same record, so no duplicates. Renaming a barcode-less item produces a new food at the next upsert; the old food and all its history stay.
 
@@ -103,7 +101,7 @@ Upsert the food from a pantry item whenever the item **has `nutrition` with at l
 - The one-time v4 migration (section 9.1).
 - A remote item with nutrition arriving via sync: create the food only if it does not already exist locally; never overwrite a local food with a newer `updatedAt`.
 
-Upsert content: `name`, `category`, `barcode` and `nutrition` copied from the item. Skip the write if nothing changed (deep compare) to avoid sync churn. Set `updatedAt` to now. Deleting or using up a pantry item never touches the catalog.
+Upsert content: `idKey`, `name`, `category`, `barcode` and `nutrition` copied from the item. Only a canonical barcode is stored; an invalid barcode is treated as absent. Skip the write if nothing changed (deep compare) to avoid sync churn. Set `updatedAt` to now. Deleting or using up a pantry item never touches the catalog.
 
 ## 7. Profiles and goals
 

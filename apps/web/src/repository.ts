@@ -1,4 +1,4 @@
-import { catalogFoodFromItem, catalogFoodShouldUpsert, foodIdFor, naturalKey, newItem, totalsFor } from '@food-expiry/core';
+import { catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, naturalKey, newItem, totalsFor } from '@food-expiry/core';
 import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile, Recipe } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
@@ -45,8 +45,9 @@ export class IndexedDbItemRepository implements ItemRepository {
   async listAllFoods(): Promise<CatalogFood[]> { return this.listFoods(); }
 
   async saveFood(food: CatalogFood, pending = true): Promise<void> {
+    const idKey = catalogFoodIdKey(food);
     const tx = (await openDatabase()).transaction('foods', 'readwrite');
-    tx.objectStore('foods').put({ ...food, syncPending: pending });
+    tx.objectStore('foods').put({ ...food, ...(idKey ? { idKey } : {}), syncPending: pending });
     await transactionDone(tx);
   }
   async pendingFoods(): Promise<CatalogFood[]> { const tx = (await openDatabase()).transaction('foods', 'readonly'); const rows = await request(tx.objectStore('foods').getAll()) as CatalogFood[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }

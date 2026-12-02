@@ -3,8 +3,11 @@ import {
   addDays,
   daysBetween,
   expirationBucket,
+  canonicalBarcode,
+  catalogFoodIdKey,
+  catalogIdKeyFor,
   exportCsv,
-  foodIdFor,
+  foodIdForKey,
   isValidIsoDate,
   syncRequestError,
   nutritionSyncRequestError,
@@ -480,7 +483,7 @@ function renderNutrition(): string {
     }
     const nameButton = isRecipe
       ? `<div class="entry-name-wrap"><button type="button" class="food-name-button" data-action="entry-recipe" data-id="${escapeHtml(entry.id)}">${escapeHtml(entry.foodName)}</button><span class="recipe-badge">Recipe</span></div>`
-      : `<button type="button" class="food-name-button" data-action="entry-nutrition" data-id="${escapeHtml(entry.foodId ?? '')}">${escapeHtml(entry.foodName)}</button>`;
+      : `<button type="button" class="food-name-button" data-action="entry-nutrition" data-id="${escapeHtml(entry.foodId ?? '')}" data-entry-id="${escapeHtml(entry.id)}">${escapeHtml(entry.foodName)}</button>`;
     const copyButton = canCopyEntries
       ? `<button class="text-button" data-action="copy-log" data-id="${escapeHtml(entry.id)}"${copyDisabledReason ? ` disabled title="${escapeHtml(copyDisabledReason)}"` : ''}>Copy</button>`
       : '';
@@ -767,7 +770,15 @@ function showNutritionDetailDialog(id: string): void {
   dialog.showModal();
 }
 
-function showCatalogNutritionDetailDialog(id: string): void {
+function catalogFoodMismatchWarning(foodId: string, expectedName?: string): string | undefined {
+  const food = state.foods.find((candidate) => candidate.id === foodId);
+  if (!food || !expectedName) return undefined;
+  if (food.name.trim().toLocaleLowerCase() === expectedName.trim().toLocaleLowerCase()) return undefined;
+  console.error('Catalog food name mismatch', { foodId, expectedName, actualName: food.name });
+  return `This entry was logged as "${expectedName}", but it resolves to "${food.name}". The nutrition shown may belong to a different food.`;
+}
+
+function showCatalogNutritionDetailDialog(id: string, warning?: string): void {
   const food = state.foods.find((candidate) => candidate.id === id);
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!food || !dialog) throw new Error('The nutrition information for this food is no longer available.');
@@ -777,6 +788,7 @@ function showCatalogNutritionDetailDialog(id: string): void {
   const returnLabel = logDialogContext ? 'Back to logging' : 'Close';
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
+      ${warning ? `<p class="nutrition-ocr-note">${escapeHtml(warning)}</p>` : ''}
       ${nutritionDetailHtml(food)}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="${returnAction}">${returnLabel}</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="${escapeHtml(food.id)}" data-food-source="catalog">Edit nutrition</button></div>
     </section>`;
@@ -864,12 +876,15 @@ function catalogFoodInput(form: HTMLFormElement): CatalogFood {
   if (!scannedNutrition || Object.keys(scannedNutrition.perServing).length === 0) {
     throw new Error('Add at least one nutrition value before saving a food for tracking.');
   }
-  const barcode = scannedBarcode;
-  const id = foodIdFor({ name, category: validCategory, ...(barcode ? { barcode } : {}) });
+  const barcode = scannedBarcode ? canonicalBarcode(scannedBarcode) : undefined;
+  const idKey = catalogIdKeyFor({ name, category: validCategory, ...(barcode ? { barcode } : {}) });
+  if (!idKey) throw new Error('This food needs a valid category or barcode.');
+  const id = foodIdForKey(idKey);
   const existing = state.foods.find((food) => food.id === id);
   const now = new Date().toISOString();
   return {
     id,
+    idKey,
     name,
     category: validCategory,
     ...(barcode ? { barcode } : {}),
@@ -1823,7 +1838,9 @@ app.addEventListener('click', async (event) => {
       showNutritionDetailDialog(id);
       return;
     } else if (action === 'entry-nutrition' && id) {
-      showCatalogNutritionDetailDialog(id);
+      const entryId = button.dataset.entryId;
+      const entry = entryId ? state.entries.find((candidate) => candidate.id === entryId) : undefined;
+      showCatalogNutritionDetailDialog(id, catalogFoodMismatchWarning(id, entry?.foodName));
       return;
     } else if (action === 'entry-recipe' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id);
@@ -1836,8 +1853,9 @@ app.addEventListener('click', async (event) => {
       const servings = document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1';
       const date = document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate;
       const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
+      const entry = entryId ? state.entries.find((candidate) => candidate.id === entryId) : undefined;
       logDialogContext = { foodId: id, servings, date, ...(entryId ? { entryId } : {}) };
-      showCatalogNutritionDetailDialog(id);
+      showCatalogNutritionDetailDialog(id, catalogFoodMismatchWarning(id, entry?.foodName));
       return;
     } else if (action === 'view-log-recipe' && id) {
       const servings = document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1';
@@ -2241,8 +2259,9 @@ app.addEventListener('submit', async (event) => {
       if (!name || name.length > 120) throw new Error('Enter a food name of 1–120 characters.');
       if (!validCategory || validCategory === 'Medicine') throw new Error('Choose a valid food category.');
       const nutrition = nutritionFromForm(form, food.nutrition);
+      const idKey = catalogFoodIdKey(food);
       const { deletedAt: _deletedAt, ...rest } = food;
-      const updated: CatalogFood = { ...rest, name, category: validCategory, nutrition, updatedAt: new Date().toISOString() };
+      const updated: CatalogFood = { ...rest, ...(idKey ? { idKey } : {}), name, category: validCategory, nutrition, updatedAt: new Date().toISOString() };
       await repository.saveFood(updated);
       scheduleSync();
       clearActiveFormDraft();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averages, catalogFoodFromItem, catalogFoodShouldUpsert, dataCoverage, dayTotals, foodIdFor, scaleEntryTotals, status } from '../packages/core/src/index.js';
+import { averages, catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, catalogIdKeyFor, dataCoverage, dayTotals, foodIdFor, foodIdForKey, scaleEntryTotals, status } from '../packages/core/src/index.js';
 import type { FoodItem, LogEntry, Profile } from '../packages/core/src/types.js';
 
 const profile: Profile = { id: crypto.randomUUID(), name: 'Alex', targets: { calories: 2000, sodium: 2300 }, monitored: ['caffeine'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
@@ -40,8 +40,39 @@ describe('nutrition tracking core', () => {
   it('creates stable catalog identity and excludes medicine', () => {
     const item: FoodItem = { id: crypto.randomUUID(), name: ' Oats ', category: 'Grain', expirationDate: '2026-01-01', calories: 1, quantity: 1, createdAt: '', updatedAt: '', nutrition: { v: 1, source: 'manual', fetchedAt: '', serving: { amount: 1, unit: 'g' }, perServing: { calories: 1 } } };
     expect(foodIdFor(item)).toBe(foodIdFor({ ...item, name: 'oats' }));
+    expect(foodIdFor(item)).toBe(foodIdForKey(catalogIdKeyFor(item)!));
     expect(catalogFoodFromItem(item)).toBeDefined();
     expect(catalogFoodFromItem({ ...item, category: 'Medicine' })).toBeUndefined();
+  });
+
+  it('treats missing, empty, null, and invalid barcodes as barcode-less foods', () => {
+    const base = { name: 'Oats', category: 'Grain' as const };
+    const expected = foodIdFor(base);
+    expect(foodIdFor({ ...base, barcode: undefined })).toBe(expected);
+    expect(foodIdFor({ ...base, barcode: '' })).toBe(expected);
+    expect(foodIdFor({ ...base, barcode: null as unknown as string })).toBe(expected);
+    expect(foodIdFor({ ...base, barcode: '123' })).toBe(expected);
+    expect(foodIdFor({ name: 'Rice', category: 'Grain' })).not.toBe(expected);
+  });
+
+  it('stores a verifiable idKey and only canonical barcodes on catalog foods', () => {
+    const nutrition = { v: 1 as const, source: 'manual' as const, fetchedAt: '', serving: { amount: 1, unit: 'g' as const }, perServing: { calories: 1 } };
+    const item: FoodItem = { id: crypto.randomUUID(), name: 'Oats', category: 'Grain', expirationDate: '2026-01-01', calories: 1, quantity: 1, createdAt: '', updatedAt: '', nutrition };
+    const manual = catalogFoodFromItem(item)!;
+    expect(manual.idKey).toBe('nm:oats|grain');
+    expect(foodIdForKey(manual.idKey!)).toBe(manual.id);
+
+    const barcoded = catalogFoodFromItem({ ...item, barcode: '036000291452' })!;
+    expect(barcoded.idKey).toBe('bc:0036000291452');
+    expect(barcoded.barcode).toBe('0036000291452');
+
+    const invalid = catalogFoodFromItem({ ...item, barcode: '123' })!;
+    expect(invalid.idKey).toBe('nm:oats|grain');
+    expect(invalid.barcode).toBeUndefined();
+
+    const legacy = { ...manual };
+    delete legacy.idKey;
+    expect(catalogFoodIdKey(legacy)).toBe('nm:oats|grain');
   });
 
   it('scales existing entry totals without inventing missing nutrients', () => {

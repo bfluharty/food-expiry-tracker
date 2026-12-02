@@ -1,7 +1,7 @@
 import type { LambdaFunctionURLEvent, LambdaFunctionURLResult } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { BatchWriteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { isNutritionSyncRequest, nutritionSyncRequestError, type CatalogFood, type LogEntry, type NutritionSyncRequest, type Profile, type Recipe } from '@food-expiry/core';
+import { catalogIdKeyFor, isNutritionSyncRequest, nutritionSyncRequestError, type CatalogFood, type LogEntry, type NutritionSyncRequest, type Profile, type Recipe } from '@food-expiry/core';
 import { constantTimeEqual, getSyncSecret } from '../shared/sync-auth.js';
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -9,6 +9,7 @@ const tableName = process.env.NUTRITION_TABLE_NAME ?? '';
 const overlap = 2 * 60 * 1000;
 const retentionMonths = Number(process.env.LOG_RETENTION_MONTHS ?? '0');
 type Stored = (Profile | CatalogFood | LogEntry | Recipe) & { pk: string; sk: string; serverUpdatedAt: string; expiresAt?: number };
+class FoodIdentityError extends Error {}
 
 export async function nutritionHandler(event: LambdaFunctionURLEvent): Promise<LambdaFunctionURLResult> {
   if (event.requestContext.http.method === 'OPTIONS') return reply(204, '');
@@ -21,7 +22,7 @@ export async function nutritionHandler(event: LambdaFunctionURLEvent): Promise<L
     if (!isNutritionSyncRequest(body)) throw new Error('Validation inconsistency');
     const changed = { profiles: [] as Profile[], foods: [] as CatalogFood[], logs: [] as LogEntry[], recipes: [] as Recipe[] };
     await saveAll(body.changes.profiles, 'PROFILE', (record) => record.id, changed.profiles);
-    await saveAll(body.changes.foods, 'FOOD', (record) => record.id, changed.foods);
+    await saveAll(body.changes.foods, 'FOOD', (record) => record.id, changed.foods, foodIdentityError);
     await saveAll(body.changes.recipes ?? [], 'RECIPE', (record) => record.id, changed.recipes);
     for (const record of body.changes.logs) await saveLog(record, changed.logs);
     const purges = Object.fromEntries(await Promise.all((body.purgeProfileIds ?? []).map(async (profileId) => [profileId, await purgeLogs(profileId)] as const)));
@@ -37,13 +38,28 @@ export async function nutritionHandler(event: LambdaFunctionURLEvent): Promise<L
     }
     const now = new Date().toISOString();
     return reply(200, { changes: changed, cursors: { profiles: profilesPull.cursor, foods: foodsPull.cursor, logs: logCursors, recipes: recipesPull.cursor }, hasMore: { profiles: profilesPull.hasMore, foods: foodsPull.hasMore, logs: logsMore, recipes: recipesPull.hasMore }, purges });
-  } catch (error) { console.error('Nutrition sync failed', error); return reply(500, { error: 'Internal server error' }); }
+  } catch (error) {
+    if (error instanceof FoodIdentityError) return reply(400, { error: error.message });
+    console.error('Nutrition sync failed', error); return reply(500, { error: 'Internal server error' });
+  }
 }
 
-async function saveAll<T extends Profile | CatalogFood | LogEntry | Recipe>(records: T[], pk: string, sk: (record: T) => string, accepted: T[]): Promise<void> {
+function foodIdentityError(record: CatalogFood, current: Stored | undefined): string | undefined {
+  if (!current) return undefined;
+  const incomingKey = record.idKey ?? catalogIdKeyFor(record);
+  const stored = current as CatalogFood;
+  const currentKey = stored.idKey ?? catalogIdKeyFor(stored);
+  if (incomingKey && currentKey && incomingKey !== currentKey) {
+    return `Food id ${record.id} already belongs to a different catalog identity.`;
+  }
+  return undefined;
+}
+
+async function saveAll<T extends Profile | CatalogFood | LogEntry | Recipe>(records: T[], pk: string, sk: (record: T) => string, accepted: T[], validate?: (record: T, current: Stored | undefined) => string | undefined): Promise<void> {
   for (const record of records) {
     const key = { pk, sk: sk(record) }; const current = (await client.send(new GetCommand({ TableName: tableName, Key: key }))).Item as Stored | undefined;
     if (current && current.updatedAt >= record.updatedAt) { accepted.push(strip(current) as T); continue; }
+    const identityError = validate?.(record, current); if (identityError) throw new FoodIdentityError(identityError);
     const expiry = expiryFor(record);
     const saved: Stored = { ...record, ...key, serverUpdatedAt: new Date().toISOString(), ...(expiry ? { expiresAt: expiry } : {}) };
     try { await client.send(new PutCommand({ TableName: tableName, Item: saved, ConditionExpression: 'attribute_not_exists(pk) OR updatedAt < :updatedAt', ExpressionAttributeValues: { ':updatedAt': record.updatedAt } })); accepted.push(strip(saved) as T); }
