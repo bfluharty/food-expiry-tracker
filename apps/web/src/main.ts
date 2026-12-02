@@ -74,29 +74,68 @@ const dialogAtPoint = (target: EventTarget | null, x: number, y: number): HTMLDi
   const dialog = target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null;
   return dialog && pointInsideDialog(dialog, x, y) ? dialog : null;
 };
+// Positive deltaY means scrolling down. Returns true when some scrollable
+// element inside the open dialog can still consume the gesture, which keeps
+// scroll chaining from ever reaching the page behind the modal.
+const scrollableInsideDialogCanConsume = (target: EventTarget | null, deltaY: number): boolean => {
+  if (!deltaY) return true;
+  const dialog = target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null;
+  let el = target instanceof Element ? target : null;
+  while (el && dialog?.contains(el)) {
+    if (el instanceof HTMLElement && el.scrollHeight > el.clientHeight + 1) {
+      const overflowY = getComputedStyle(el).overflowY;
+      if (overflowY === 'auto' || overflowY === 'scroll') {
+        const atTop = el.scrollTop <= 0;
+        const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+        if ((deltaY > 0 && !atBottom) || (deltaY < 0 && !atTop)) return true;
+      }
+    }
+    el = el.parentElement;
+  }
+  return false;
+};
 let modalScrollGestureInside = false;
+let modalTouchLastY = 0;
 document.addEventListener('touchstart', (event) => {
   const touch = event.touches[0];
+  modalTouchLastY = touch?.clientY ?? 0;
   modalScrollGestureInside = Boolean(touch && dialogAtPoint(event.target, touch.clientX, touch.clientY));
 }, { passive: true });
 document.addEventListener('touchmove', (event) => {
-  if (modalScrollGestureInside || !document.querySelector('dialog[open]')) return;
-  event.preventDefault();
+  if (!document.querySelector('dialog[open]')) {
+    modalScrollGestureInside = false;
+    return;
+  }
+  if (!modalScrollGestureInside) {
+    event.preventDefault();
+    return;
+  }
+  const touch = event.touches[0];
+  if (!touch) return;
+  const deltaY = modalTouchLastY - touch.clientY;
+  modalTouchLastY = touch.clientY;
+  if (!scrollableInsideDialogCanConsume(event.target, deltaY)) event.preventDefault();
 }, { passive: false });
 document.addEventListener('wheel', (event) => {
   if (!document.querySelector('dialog[open]')) return;
-  if (!dialogAtPoint(event.target, event.clientX, event.clientY)) event.preventDefault();
+  if (!dialogAtPoint(event.target, event.clientX, event.clientY)
+    || !scrollableInsideDialogCanConsume(event.target, event.deltaY)) {
+    event.preventDefault();
+  }
 }, { passive: false });
 
 // Tapping the backdrop dismisses the modal through its normal close control so
-// nested views (nutrition editor, recipe detail, etc.) return correctly.
+// nested views (nutrition editor, recipe detail, etc.) return correctly. Only
+// clicks landing on the dialog element itself (its backdrop or chrome) can
+// dismiss it; clicks on dialog content always belong to the content.
 document.addEventListener('click', (event) => {
   if (event.detail === 0) return;
   const openDialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
   if (!openDialogs.length) return;
   const target = event.target;
-  const dialog = (target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null)
-    ?? openDialogs[openDialogs.length - 1];
+  const containing = target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null;
+  if (containing && target !== containing) return;
+  const dialog = containing ?? openDialogs[openDialogs.length - 1];
   if (pointInsideDialog(dialog, event.clientX, event.clientY)) return;
   const closer = dialog.querySelector<HTMLElement>('.close-button');
   if (closer) closer.click();
