@@ -618,7 +618,7 @@ function showItemDialog(id?: string): void {
   if (!dialog) return;
   dialog.innerHTML = `
     <form id="item-form" class="item-form">
-      <div class="dialog-heading"><div><p class="eyebrow">${item ? 'UPDATE YOUR PANTRY' : 'ADD FOOD'}</p><h2>${item ? 'Edit food' : 'Add food'}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
+      <div class="dialog-heading"><div><h2>${item ? 'Edit food' : 'Add food'}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
       ${item?.category === 'Medicine' ? '' : `<div class="scan-options"><button type="button" class="button secondary" id="scan-barcode-button" data-action="scan-barcode">${item ? 'Scan / change barcode' : 'Scan barcode'}</button><button type="button" class="button secondary" id="scan-nutrition-label">Scan nutrition label</button><input id="nutrition-label-photo" class="sr-only" type="file" accept="image/*" capture="environment" tabindex="-1" /></div><p id="nutrition-label-status" class="nutrition-ocr-status" role="status" hidden></p>`}
       <label class="field-label" for="item-name">Food name</label><input id="item-name" name="name" class="text-field" required maxlength="120" placeholder="e.g. Whole milk" value="${escapeHtml(item?.name ?? draft?.name ?? '')}" />
       <label class="field-label" for="item-category">Category</label><select id="item-category" name="category" class="text-field" required><option value="" disabled ${!FOOD_CATEGORIES.some((category) => category === selectedCategory) ? 'selected' : ''}>Choose a category</option>${FOOD_CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${selectedCategory === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select>
@@ -1088,7 +1088,7 @@ function showLogDialog(search = ''): void {
   const searchId = isRecipes ? 'log-recipe-search' : 'log-food-search';
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
-      <div class="dialog-heading"><div><p class="eyebrow">LOG FOOD</p><h2>${isRecipes ? 'Choose a recipe' : 'Choose from your catalog'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>
+      <div class="dialog-heading"><div><h2>${isRecipes ? 'Choose a recipe' : 'Choose from your catalog'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>
       <div class="log-tabs" role="tablist">
         <button type="button" role="tab" class="log-tab ${!isRecipes ? 'active' : ''}" aria-selected="${!isRecipes}" data-action="log-tab" data-tab-kind="foods">Foods</button>
         <button type="button" role="tab" class="log-tab ${isRecipes ? 'active' : ''}" aria-selected="${isRecipes}" data-action="log-tab" data-tab-kind="recipes">Recipes</button>
