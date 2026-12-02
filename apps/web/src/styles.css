@@ -186,8 +186,9 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 20; display: flex; align-items: center; gap: 14px; background: #203d31; color: #fff; box-shadow: 0 8px 28px #17372b2b; padding: 12px 17px; border-radius: 10px; font-size: 12px; transition: all .2s; }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast button { border: 0; background: transparent; color: #d7ecbc; font-weight: 700; }
-dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(520px, calc(100vw - 28px)); max-height: min(92vh, 780px); overflow-y: auto; box-shadow: 0 24px 80px #183c3133; color: #293e34; }
+dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(520px, calc(100vw - 28px)); max-height: min(92vh, 780px); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 24px 80px #183c3133; color: #293e34; }
 dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
+html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscroll-behavior: none; }
 .item-form { padding: 23px 25px 20px; }
 .item-form .dialog-heading { margin-bottom: 5px; }
 .item-form .dialog-actions { padding-top: 9px; }

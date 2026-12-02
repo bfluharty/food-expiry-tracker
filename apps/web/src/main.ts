@@ -63,6 +63,46 @@ window.addEventListener('resize', syncViewportMetrics);
 window.addEventListener('orientationchange', syncViewportMetrics);
 syncViewportMetrics();
 
+// Modal <dialog> elements do not reliably stop the page behind them from
+// scrolling on touch devices, so scroll gestures are only allowed to begin
+// inside the open dialog's bounds.
+const pointInsideDialog = (dialog: HTMLDialogElement, x: number, y: number): boolean => {
+  const rect = dialog.getBoundingClientRect();
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+};
+const dialogAtPoint = (target: EventTarget | null, x: number, y: number): HTMLDialogElement | null => {
+  const dialog = target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null;
+  return dialog && pointInsideDialog(dialog, x, y) ? dialog : null;
+};
+let modalScrollGestureInside = false;
+document.addEventListener('touchstart', (event) => {
+  const touch = event.touches[0];
+  modalScrollGestureInside = Boolean(touch && dialogAtPoint(event.target, touch.clientX, touch.clientY));
+}, { passive: true });
+document.addEventListener('touchmove', (event) => {
+  if (modalScrollGestureInside || !document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+}, { passive: false });
+document.addEventListener('wheel', (event) => {
+  if (!document.querySelector('dialog[open]')) return;
+  if (!dialogAtPoint(event.target, event.clientX, event.clientY)) event.preventDefault();
+}, { passive: false });
+
+// Tapping the backdrop dismisses the modal through its normal close control so
+// nested views (nutrition editor, recipe detail, etc.) return correctly.
+document.addEventListener('click', (event) => {
+  if (event.detail === 0) return;
+  const openDialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+  if (!openDialogs.length) return;
+  const target = event.target;
+  const dialog = (target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null)
+    ?? openDialogs[openDialogs.length - 1];
+  if (pointInsideDialog(dialog, event.clientX, event.clientY)) return;
+  const closer = dialog.querySelector<HTMLElement>('.close-button');
+  if (closer) closer.click();
+  else dialog.close();
+});
+
 function openDialog(dialog: HTMLDialogElement): void {
   const resetScroll = () => {
     dialog.scrollTop = 0;
