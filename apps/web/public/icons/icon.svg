@@ -40,6 +40,7 @@
   <rect x="4" y="4" width="504" height="504" rx="92" ry="92" fill="none" stroke="#E2E8F0" stroke-width="2" />
 
   
+  <g transform="translate(256 246.5) scale(1.35) translate(-256 -246.5)">
   <path d="M 183 226 A 84 84 0 1 1 329 226" fill="none" stroke="#90CAF9" stroke-width="7" stroke-linecap="round" />
 
   
@@ -109,5 +110,6 @@
     <path d="M 261 378 H 289 V 385.5 H 279.25 V 422 H 270.75 V 385.5 H 261 Z" />
     <path d="M 295 378 H 311.5 C 319 378 323.5 382.3 323.5 389.5 C 323.5 394.8 320.8 398.5 316.2 400.2 L 324.5 422 H 315.2 L 308 401.5 H 303.5 V 422 H 295 Z M 303.5 385.5 V 394.5 H 310.5 C 313.5 394.5 315 393 315 390 C 315 387 313.5 385.5 310.5 385.5 Z" />
     <path d="M 328 378 H 337.5 L 343 394 L 348.5 378 H 358 L 347.25 404.5 V 422 H 338.75 V 404.5 Z" />
+  </g>
   </g>
 </svg>
