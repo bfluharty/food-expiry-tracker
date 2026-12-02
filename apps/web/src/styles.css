@@ -399,6 +399,9 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .log-tab.active { background: #fff; color: var(--forest); box-shadow: 0 1px 3px #183c3114; }
 .recipe-search-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .recipe-search-bar .text-field { flex: 1; margin: 0; }
+dialog:has(#log-dialog-body) { display: flex; flex-direction: column; }
+dialog:has(#log-dialog-body) > section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+#log-dialog-body { flex: 1 1 auto; min-height: 0; max-height: min(420px, max(0px, calc(var(--viewport-height, 100dvh) - 230px))); overflow-y: auto; overscroll-behavior: contain; }
 .recipe-list-row { display: flex; align-items: center; gap: 8px; border: 1px solid #e3e7e0; border-radius: 9px; padding: 8px 12px; margin-bottom: 8px; }
 .recipe-list-row:hover { background: #f6f8f4; }
 .recipe-select-btn { flex: 1; min-width: 0; border: 0; background: transparent; padding: 4px 0; text-align: left; display: grid; gap: 2px; color: #31483c; }
@@ -428,7 +431,16 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 }
 
 @media (max-width: 760px) {
-  dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  dialog {
+    position: fixed;
+    top: calc(max(12px, env(safe-area-inset-top)) + var(--viewport-offset-top, 0px));
+    right: 0;
+    bottom: auto;
+    left: 0;
+    height: fit-content;
+    margin: 0 auto;
+    max-height: min(780px, calc(var(--viewport-height, 100dvh) - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom))));
+  }
   .item-form { padding: 20px 18px max(18px, env(safe-area-inset-bottom)); }
   .nutrition-editor { padding: 20px 18px max(18px, env(safe-area-inset-bottom)); }
   .nutrition-detail-dialog { padding: 16px; }

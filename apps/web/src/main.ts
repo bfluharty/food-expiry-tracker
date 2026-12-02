@@ -51,6 +51,18 @@ const nutritionImportInput = document.querySelector<HTMLInputElement>('#nutritio
 if (!nutritionImportInput) throw new Error('Nutrition import control was not found.');
 
 const repository = new IndexedDbItemRepository();
+
+function syncViewportMetrics(): void {
+  const viewport = window.visualViewport;
+  document.documentElement.style.setProperty('--viewport-height', `${viewport?.height ?? window.innerHeight}px`);
+  document.documentElement.style.setProperty('--viewport-offset-top', `${viewport?.offsetTop ?? 0}px`);
+}
+window.visualViewport?.addEventListener('resize', syncViewportMetrics);
+window.visualViewport?.addEventListener('scroll', syncViewportMetrics);
+window.addEventListener('resize', syncViewportMetrics);
+window.addEventListener('orientationchange', syncViewportMetrics);
+syncViewportMetrics();
+
 let scannedBarcode: string | undefined;
 let scannedNutrition: NutritionData | undefined;
 let scannedServingsBasis: NutritionData['servingsBasis'];
