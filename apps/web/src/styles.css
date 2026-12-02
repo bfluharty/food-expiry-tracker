@@ -384,6 +384,9 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrition-label-heading > div { min-width: 0; }
 .nutrition-label-heading { display: flex; justify-content: space-between; gap: 12px; }
 .nutrition-label-heading .close-button { align-self: center; flex: none; }
+@media (pointer: coarse) {
+  .nutrition-detail-close:focus, .nutrition-detail-close:focus-visible { outline: none; box-shadow: none; }
+}
 .serving-summary { color: var(--muted); font-size: 13px; }
 .nutrition-label-table { border-top: 2px solid #27372f; }
 .label-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; border-bottom: 1px solid var(--line); padding: 7px 0; }
