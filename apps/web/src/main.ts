@@ -127,7 +127,8 @@ document.addEventListener('wheel', (event) => {
 // Tapping the backdrop dismisses the modal through its normal close control so
 // nested views (nutrition editor, recipe detail, etc.) return correctly. Only
 // clicks landing on the dialog element itself (its backdrop or chrome) can
-// dismiss it; clicks on dialog content always belong to the content.
+// dismiss it; clicks on dialog content — or on the page element that opened
+// the modal, whose click is still bubbling when showModal() runs — never can.
 document.addEventListener('click', (event) => {
   if (event.detail === 0) return;
   const openDialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
@@ -135,6 +136,7 @@ document.addEventListener('click', (event) => {
   const target = event.target;
   const containing = target instanceof Element ? target.closest<HTMLDialogElement>('dialog[open]') : null;
   if (containing && target !== containing) return;
+  if (!containing && target !== document && target !== document.documentElement && target !== document.body) return;
   const dialog = containing ?? openDialogs[openDialogs.length - 1];
   if (pointInsideDialog(dialog, event.clientX, event.clientY)) return;
   const closer = dialog.querySelector<HTMLElement>('.close-button');
