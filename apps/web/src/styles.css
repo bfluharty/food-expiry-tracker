@@ -189,7 +189,7 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(520px, calc(100vw - 28px)); max-height: min(92vh, 780px); overflow-y: auto; box-shadow: 0 24px 80px #183c3133; color: #293e34; }
 dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .item-form { padding: 23px 25px 20px; }
-.item-form .dialog-heading { margin-bottom: 10px; }
+.item-form .dialog-heading { margin-bottom: 5px; }
 .item-form .dialog-actions { padding-top: 9px; }
 .nutrition-editor { padding: 23px 25px 20px; }
 .scan-options { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -383,6 +383,7 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .nutrition-trend { width: 100%; height: 180px; margin: 12px 0 4px; padding: 8px; border: 1px solid #edf0ea; border-radius: 10px; background: #fbfcf9; }
 .nutrition-label-heading > div { min-width: 0; }
 .nutrition-label-heading { display: flex; justify-content: space-between; gap: 12px; }
+.nutrition-label-heading .close-button { align-self: center; flex: none; }
 .serving-summary { color: var(--muted); font-size: 13px; }
 .nutrition-label-table { border-top: 2px solid #27372f; }
 .label-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; border-bottom: 1px solid var(--line); padding: 7px 0; }

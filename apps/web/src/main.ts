@@ -787,7 +787,7 @@ function showNutritionDetailDialog(id: string): void {
   state.editingId = id;
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
-      ${nutritionDetailHtml(item)}
+      ${nutritionDetailHtml(item, 'close-dialog')}
       ${item.category === 'Medicine' ? '' : '<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Close</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="' + escapeHtml(item.id) + '">Edit nutrition</button></div>'}
     </section>`;
   openDialog(dialog);
@@ -812,7 +812,7 @@ function showCatalogNutritionDetailDialog(id: string, warning?: string): void {
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
       ${warning ? `<p class="nutrition-ocr-note">${escapeHtml(warning)}</p>` : ''}
-      ${nutritionDetailHtml(food)}
+      ${nutritionDetailHtml(food, returnAction)}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="${returnAction}">${returnLabel}</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="${escapeHtml(food.id)}" data-food-source="catalog">Edit nutrition</button></div>
     </section>`;
   openDialog(dialog);

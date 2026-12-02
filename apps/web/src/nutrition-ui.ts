@@ -48,7 +48,7 @@ export function nutritionCardHtml(items: FoodItem[]): string {
     </section>`;
 }
 
-export function nutritionDetailHtml(item: FoodItem | CatalogFood): string {
+export function nutritionDetailHtml(item: FoodItem | CatalogFood, closeAction = 'close-dialog'): string {
   const nutrition = item.nutrition;
   if (!nutrition) {
     const pending = 'nutritionPending' in item && item.nutritionPending;
@@ -80,7 +80,7 @@ export function nutritionDetailHtml(item: FoodItem | CatalogFood): string {
     : '<a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">Data from USDA FoodData Central (CC0)</a>';
   return `
     <section class="nutrition-detail">
-      <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><span>${escapeNutrition(item.category ?? 'Catalog food')}</span></div>
+      <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><button type="button" class="close-button nutrition-detail-close" data-action="${escapeNutrition(closeAction)}" aria-label="Close">×</button></div>
       <p class="serving-summary">Serving: ${servingText}${nutrition.servingsPerContainer ? ` · ${formatNutrientValue('protein', nutrition.servingsPerContainer)} servings/container${nutrition.servingsBasis === 'computed' ? ' (estimated)' : ''}` : ''}</p>
       ${rows.length ? `<div class="nutrition-label-table">${rows.join('')}</div>` : '<p class="empty-note">No nutrient values are available.</p>'}
       ${item.nutrition ? `<div class="nutrition-source">${nutrition.source === 'manual' ? 'Source: manual correction' : sourceText}</div>` : ''}
