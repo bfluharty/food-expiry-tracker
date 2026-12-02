@@ -63,6 +63,12 @@ window.addEventListener('resize', syncViewportMetrics);
 window.addEventListener('orientationchange', syncViewportMetrics);
 syncViewportMetrics();
 
+function openDialog(dialog: HTMLDialogElement): void {
+  dialog.scrollTop = 0;
+  dialog.querySelector<HTMLElement>('#log-dialog-body')?.scrollTo({ top: 0 });
+  dialog.showModal();
+}
+
 let scannedBarcode: string | undefined;
 let scannedNutrition: NutritionData | undefined;
 let scannedServingsBasis: NutritionData['servingsBasis'];
@@ -631,7 +637,7 @@ function showItemDialog(id?: string): void {
       ${item?.category === 'Medicine' ? '' : '<button type="button" id="nutrition-edit-button" class="button secondary nutrition-edit-button" data-action="edit-nutrition">Add or edit nutrition</button>'}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : pantryFieldsVisible ? 'Add to pantry' : 'Save for tracking'}</button></div>
     </form>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.oncancel = () => clearActiveFormDraft();
   persistActiveFormDraft();
   dialog.querySelector<HTMLInputElement>('#item-name')?.focus();
@@ -746,7 +752,7 @@ function showDeleteConfirmation(id: string): void {
       <p class="settings-copy">Are you sure you want to delete <strong>${escapeHtml(item.name)}</strong>? You can undo this from the confirmation message.</p>
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-delete">Keep item</button><button type="button" class="button danger" data-action="confirm-delete" data-id="${escapeHtml(id)}">Delete food</button></div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.querySelector<HTMLButtonElement>('[data-action="cancel-delete"]')?.focus();
 }
 
@@ -764,7 +770,7 @@ function showUsedConfirmation(id: string): void {
         : `Are you sure you want to subtract one <strong>${escapeHtml(item.name)}</strong> from your pantry?`}</p>
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-used">Cancel</button><button type="button" class="button ${removesLastItem ? 'danger' : 'primary'}" data-action="confirm-used" data-id="${escapeHtml(id)}">${removesLastItem ? 'Remove food' : 'Use one'}</button></div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.querySelector<HTMLButtonElement>('[data-action="cancel-used"]')?.focus();
 }
 
@@ -779,7 +785,7 @@ function showNutritionDetailDialog(id: string): void {
       ${nutritionDetailHtml(item)}
       ${item.category === 'Medicine' ? '' : '<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Close</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="' + escapeHtml(item.id) + '">Edit nutrition</button></div>'}
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
 }
 
 function catalogFoodMismatchWarning(foodId: string, expectedName?: string): string | undefined {
@@ -804,7 +810,7 @@ function showCatalogNutritionDetailDialog(id: string, warning?: string): void {
       ${nutritionDetailHtml(food)}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="${returnAction}">${returnLabel}</button><button type="button" class="button primary" data-action="edit-nutrition" data-id="${escapeHtml(food.id)}" data-food-source="catalog">Edit nutrition</button></div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.oncancel = (event) => {
     if (logDialogContext) {
       event.preventDefault();
@@ -848,7 +854,7 @@ function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   dialog.innerHTML = nutritionEditorHtml(item, draft ?? scannedNutrition, notice);
-  dialog.showModal();
+  openDialog(dialog);
   dialog.oncancel = (event) => {
     if (editingCatalogFoodId) {
       event.preventDefault();
@@ -1030,7 +1036,7 @@ function showGoalsDialog(profile?: Profile): void {
     return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>${kind === 'target' ? 'Target' : 'Limit'} · ${entry.unit}</small></span><input class="text-field" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Not tracked" /></label>`;
   };
   dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Goals and monitoring' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Blank targets stay hidden from Nutrition. Monitor nutrients are awareness-only.</p>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
-  dialog.showModal();
+  openDialog(dialog);
 }
 
 function logFoodRowHtml(food: CatalogFood): string {
@@ -1098,7 +1104,7 @@ function showLogDialog(search = ''): void {
         : `<label class="field-label" for="log-food-search">Search catalog</label><input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" />`}
       <div id="log-dialog-body">${isRecipes ? renderLogRecipesBody(search) : renderLogFoodsBody(search)}</div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.querySelector<HTMLInputElement>(`#${searchId}`)?.focus();
 }
 
@@ -1112,7 +1118,7 @@ function showFoodEditor(): void {
     return;
   }
   dialog.innerHTML = foodEditorHtml(food);
-  dialog.showModal();
+  openDialog(dialog);
   dialog.oncancel = (event) => {
     event.preventDefault();
     const returnTo = foodEditorState?.returnTo;
@@ -1134,7 +1140,7 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: numb
     ? `<button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(entry!.recipeId!)}">View recipe</button>`
     : `<button type="button" class="text-button view-nutrition-link" data-action="view-log-nutrition" data-id="${escapeHtml(entry?.foodId ?? food?.id ?? '')}">View nutrition</button>`;
   dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/>${viewLink}<input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><input type="hidden" id="log-recipe-id" value="${entry?.recipeId ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
-  dialog.showModal();
+  openDialog(dialog);
 }
 
 function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date = state.nutritionDate): void {
@@ -1160,7 +1166,7 @@ function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date
       <input type="hidden" id="log-recipe-id" value="${escapeHtml(recipe.id)}" />
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary" ${canLog ? '' : 'disabled'}>Log</button></div>
     </form>`;
-  dialog.showModal();
+  openDialog(dialog);
 }
 
 function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
@@ -1186,7 +1192,7 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
         ${rows ? `<div class="nutrition-label-table">${rows}</div>` : '<p class="empty-note">No nutrient values recorded.</p>'}
         <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Close</button></div>
       </section>`;
-    dialog.showModal();
+    openDialog(dialog);
     return;
   }
 
@@ -1208,7 +1214,7 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
         <button type="button" class="button primary" data-action="edit-recipe-from-detail" data-id="${escapeHtml(recipe.id)}">Edit recipe</button>
       </div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.oncancel = (event) => {
     if (logDialogContext) {
       event.preventDefault();
@@ -1258,7 +1264,7 @@ function showRecipeNutritionDialog(recipeId: string): void {
       ${rows ? `<div class="nutrition-label-table">${rows}</div>` : calc.unresolved.length === 0 ? '<p class="empty-note">No nutrient values are available for this recipe.</p>' : ''}
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-recipe-nutrition">${backLabel}</button></div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.oncancel = (event) => {
     if (recipeNutritionReturnTo || logDialogContext) {
       event.preventDefault();
@@ -1337,7 +1343,7 @@ function showRecipeEditor(): void {
         <button type="submit" class="button primary">Save recipe</button>
       </div>
     </form>`;
-  dialog.showModal();
+  openDialog(dialog);
 }
 
 function renderIngredientPickerResults(search: string): string {
@@ -1360,7 +1366,7 @@ function showRecipeIngredientPicker(search = '', message = ''): void {
       <div id="recipe-ingredient-results">${renderIngredientPickerResults(search)}</div>
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="back-to-recipe-editor">Back</button></div>
     </section>`;
-  dialog.showModal();
+  openDialog(dialog);
   dialog.querySelector<HTMLInputElement>('#recipe-ingredient-search')?.focus();
 }
 
@@ -1370,7 +1376,7 @@ function showSyncSettingsDialog(): void {
   const endpoint = localStorage.getItem(settingKeys.endpoint) ?? '';
   const lookupEndpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
   dialog.innerHTML = `<form id="profile-sync-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">DEVICE SYNC</p><h2>Connect sync</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label" for="profile-sync-endpoint">Sync endpoint URL</label><input id="profile-sync-endpoint" class="text-field" type="url" value="${escapeHtml(endpoint)}" placeholder="https://…lambda-url…on.aws" required /><label class="field-label" for="profile-lookup-endpoint">Barcode lookup endpoint URL</label><input id="profile-lookup-endpoint" class="text-field" type="url" value="${escapeHtml(lookupEndpoint)}" placeholder="Optional" /><label class="field-label" for="profile-sync-secret">Shared sync secret</label><input id="profile-sync-secret" class="text-field" type="password" autocomplete="new-password" required /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">Save and pull profiles</button></div></form>`;
-  dialog.showModal();
+  openDialog(dialog);
 }
 
 function flash(message: string): void {
