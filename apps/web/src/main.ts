@@ -404,7 +404,7 @@ function render(): void {
   const stale = lastSync ? Date.now() - Date.parse(lastSync) > 24 * 60 * 60 * 1000 : false;
   app!.innerHTML = `
     <header class="topbar">
-      <a class="brand" href="#" data-tab="dashboard" aria-label="Pantry home"><span class="brand-mark">P</span><span>pantry<span class="brand-dot">.</span></span></a>
+      <a class="brand" href="#" data-tab="dashboard" aria-label="Pantry home"><img class="brand-mark" src="${import.meta.env.BASE_URL}icons/icon.svg" alt="" /><span>pantry<span class="brand-dot">.</span></span></a>
       <nav class="top-nav" aria-label="Main navigation">
         <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}>Overview</button>
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}>My food</button>

@@ -18,7 +18,7 @@ function offlineServiceWorker(): Plugin {
         './icons/apple-touch-icon.png'
       ];
       const script = `
-const CACHE = 'food-expiry-v3';
+const CACHE = 'food-expiry-v4';
 const SHELL = ${JSON.stringify(precache)};
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));

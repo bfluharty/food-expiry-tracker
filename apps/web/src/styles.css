@@ -21,7 +21,7 @@ button { cursor: pointer; }
 .loading { padding: 3rem; text-align: center; color: var(--muted); }
 .topbar { height: 72px; padding: 0 max(24px, calc((100% - 1152px) / 2)); display: flex; justify-content: space-between; align-items: center; gap: 24px; background: #fff; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--forest); font: 800 24px Manrope, sans-serif; letter-spacing: -1.2px; }
-.brand-mark { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; color: #e6f2e7; background: var(--forest); font-size: 19px; }
+.brand-mark { width: 34px; height: 34px; border-radius: 10px; object-fit: cover; display: block; flex: none; }
 .brand-dot { color: #8dbd77; }
 .top-nav { display: flex; align-items: center; gap: 4px; padding: 4px; background: #f2f4ee; border-radius: 11px; }
 .top-nav button { border: 0; background: transparent; color: #5b6c63; font-size: 13px; font-weight: 700; padding: 7px 14px; border-radius: 8px; white-space: nowrap; transition: background .15s, color .15s, box-shadow .15s; }
