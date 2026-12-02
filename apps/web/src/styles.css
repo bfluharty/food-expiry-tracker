@@ -399,8 +399,8 @@ dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .log-tab.active { background: #fff; color: var(--forest); box-shadow: 0 1px 3px #183c3114; }
 .recipe-search-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .recipe-search-bar .text-field { flex: 1; margin: 0; }
-dialog:has(#log-dialog-body) { display: flex; flex-direction: column; }
-dialog:has(#log-dialog-body) > section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+dialog[open]:has(#log-dialog-body) { display: flex; flex-direction: column; }
+dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 #log-dialog-body { flex: 1 1 auto; min-height: 0; max-height: min(420px, max(0px, calc(var(--viewport-height, 100dvh) - 230px))); overflow-y: auto; overscroll-behavior: contain; }
 .recipe-list-row { display: flex; align-items: center; gap: 8px; border: 1px solid #e3e7e0; border-radius: 9px; padding: 8px 12px; margin-bottom: 8px; }
 .recipe-list-row:hover { background: #f6f8f4; }
@@ -431,7 +431,7 @@ dialog:has(#log-dialog-body) > section { display: flex; flex-direction: column; 
 }
 
 @media (max-width: 760px) {
-  dialog {
+  dialog[open] {
     position: fixed;
     top: calc(max(12px, env(safe-area-inset-top)) + var(--viewport-offset-top, 0px));
     right: 0;
