@@ -64,9 +64,14 @@ window.addEventListener('orientationchange', syncViewportMetrics);
 syncViewportMetrics();
 
 function openDialog(dialog: HTMLDialogElement): void {
-  dialog.scrollTop = 0;
-  dialog.querySelector<HTMLElement>('#log-dialog-body')?.scrollTo({ top: 0 });
+  const resetScroll = () => {
+    dialog.scrollTop = 0;
+    dialog.querySelector<HTMLElement>('#log-dialog-body')?.scrollTo({ top: 0 });
+  };
+  resetScroll();
   dialog.showModal();
+  resetScroll();
+  requestAnimationFrame(resetScroll);
 }
 
 let scannedBarcode: string | undefined;

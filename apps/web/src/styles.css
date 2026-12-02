@@ -190,6 +190,7 @@ dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(
 dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 .item-form { padding: 23px 25px 20px; }
 .item-form .dialog-heading { margin-bottom: 10px; }
+.item-form .dialog-actions { padding-top: 9px; }
 .nutrition-editor { padding: 23px 25px 20px; }
 .scan-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .nutrition-ocr-status, .nutrition-ocr-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
