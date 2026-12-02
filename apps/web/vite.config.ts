@@ -11,10 +11,14 @@ function offlineServiceWorker(): Plugin {
       const precache = [
         ...assets,
         ...publicFiles.filter((file) => file === 'manifest.webmanifest').map((file) => `./${file}`),
-        './icons/icon.svg'
+        './icons/icon.svg',
+        './icons/icon-192.png',
+        './icons/icon-512.png',
+        './icons/icon-maskable-512.png',
+        './icons/apple-touch-icon.png'
       ];
       const script = `
-const CACHE = 'food-expiry-v2';
+const CACHE = 'food-expiry-v3';
 const SHELL = ${JSON.stringify(precache)};
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
