@@ -333,6 +333,13 @@ function clearActiveFormDraft(): void {
   }
 }
 
+function resetScannedFoodData(): void {
+  scannedBarcode = undefined;
+  scannedNutrition = undefined;
+  scannedServingsBasis = undefined;
+  scannedNutritionPending = false;
+}
+
 function restoreActiveFormDraft(): boolean {
   let draft: ActiveFormDraft;
   try {
@@ -724,7 +731,10 @@ function showItemDialog(id?: string): void {
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : pantryFieldsVisible ? 'Add to pantry' : 'Save for tracking'}</button></div>
     </form>`;
   openDialog(dialog);
-  dialog.oncancel = () => clearActiveFormDraft();
+  dialog.oncancel = () => {
+    clearActiveFormDraft();
+    resetScannedFoodData();
+  };
   persistActiveFormDraft();
   dialog.querySelector<HTMLInputElement>('#item-name')?.focus();
   const categorySelect = dialog.querySelector<HTMLSelectElement>('#item-category');
@@ -945,12 +955,14 @@ function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string
     if (editingCatalogFoodId) {
       event.preventDefault();
       clearActiveFormDraft();
+      resetScannedFoodData();
       showCatalogNutritionDetailDialog(editingCatalogFoodId);
     } else if (!state.editingId && pendingItemDraft) {
       event.preventDefault();
       showItemDialog();
     } else {
       clearActiveFormDraft();
+      resetScannedFoodData();
     }
   };
   persistActiveFormDraft();
@@ -1865,6 +1877,7 @@ app.addEventListener('click', async (event) => {
     } else if (action === 'settings') state.tab = 'settings';
     else if (action === 'add') {
       pendingItemDraft = undefined;
+      resetScannedFoodData();
       showItemDialog();
       return;
     } else if (action === 'scan-barcode') {
@@ -2019,6 +2032,7 @@ app.addEventListener('click', async (event) => {
       recipeDetailEntryId = undefined;
       recipeNutritionReturnTo = undefined;
       clearActiveFormDraft();
+      resetScannedFoodData();
       dialog?.close();
       return;
     } else if (action === 'cancel-delete') {
@@ -2317,6 +2331,7 @@ app.addEventListener('submit', async (event) => {
         await repository.saveFood({ ...catalogFood, nutrition, updatedAt: new Date().toISOString() });
         scheduleSync();
         clearActiveFormDraft();
+        resetScannedFoodData();
         await reload();
         showCatalogNutritionDetailDialog(catalogFood.id);
       } else if (existing) {
@@ -2331,6 +2346,7 @@ app.addEventListener('submit', async (event) => {
         }
         scheduleSync();
         clearActiveFormDraft();
+        resetScannedFoodData();
         await reload();
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       } else {
@@ -2391,6 +2407,7 @@ app.addEventListener('submit', async (event) => {
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       state.editingId = undefined;
       pendingItemDraft = undefined;
+      resetScannedFoodData();
       state.notice = 'Food saved for nutrition tracking.';
       await reload();
       return;
@@ -2418,6 +2435,7 @@ app.addEventListener('submit', async (event) => {
           document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
           state.editingId = undefined;
           pendingItemDraft = undefined;
+          resetScannedFoodData();
           state.notice = 'The matching barcode quantities were merged.';
           await reload();
           return;
@@ -2431,6 +2449,7 @@ app.addEventListener('submit', async (event) => {
     document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
     state.editingId = undefined;
     pendingItemDraft = undefined;
+    resetScannedFoodData();
     state.notice = 'Your pantry has been updated.';
     await reload();
   } catch (error) {
@@ -2448,6 +2467,7 @@ app.addEventListener('submit', async (event) => {
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
         state.editingId = undefined;
         pendingItemDraft = undefined;
+        resetScannedFoodData();
         await reload();
         return;
       }
