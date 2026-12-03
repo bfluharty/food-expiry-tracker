@@ -1175,6 +1175,7 @@ function renderLogFoodsBody(search: string): string {
   const sortEntry = logFoodSortKey ? NUTRIENT_REGISTRY.find((entry) => entry.key === logFoodSortKey) : undefined;
   const foods = activeFoods
     .filter((food) => !needle || food.name.toLowerCase().includes(needle))
+    .filter((food) => !sortEntry || (food.nutrition.perServing[sortEntry.key] ?? 0) > 0)
     .sort((first, second) => {
       if (!sortEntry) return first.name.localeCompare(second.name);
       const firstValue = first.nutrition.perServing[sortEntry.key];
