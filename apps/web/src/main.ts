@@ -1208,15 +1208,28 @@ function renderLogRecipesBody(search: string): string {
   }).join('')}</div>`;
 }
 
+function renderLogFoodSortOptions(): string {
+  return nutrientGroups.map((group) => `<optgroup label="${escapeHtml(group.label)}">${group.keys.map((key) => {
+    const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
+    return `<option value="${key}" ${key === logFoodSortKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
+  }).join('')}</optgroup>`).join('');
+}
+
+function refreshLogFoods(search: string, updateControls = true): void {
+  const body = document.querySelector('#log-dialog-body');
+  if (body) body.innerHTML = renderLogFoodsBody(search);
+  if (!updateControls) return;
+  const controls = document.querySelector('.log-food-controls');
+  if (controls) {
+    controls.innerHTML = `<input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" aria-label="Search food name" /><label class="sr-only" for="log-food-sort">Sort foods</label><select id="log-food-sort" class="text-field log-food-sort"><option value="">Sort by nutrient</option>${renderLogFoodSortOptions()}</select>${logFoodSortKey ? '<button type="button" class="button secondary log-food-clear" data-action="clear-log-food-sort">Clear</button>' : ''}`;
+  }
+}
+
 function showLogDialog(search = ''): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   const isRecipes = logDialogTab === 'recipes';
   const searchId = isRecipes ? 'log-recipe-search' : 'log-food-search';
-  const sortOptions = nutrientGroups.map((group) => `<optgroup label="${escapeHtml(group.label)}">${group.keys.map((key) => {
-    const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
-    return `<option value="${key}" ${key === logFoodSortKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
-  }).join('')}</optgroup>`).join('');
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
       <div class="dialog-heading"><div><h2>${isRecipes ? 'Choose a recipe' : 'Choose from your catalog'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>
@@ -1226,7 +1239,7 @@ function showLogDialog(search = ''): void {
       </div>
       ${isRecipes
         ? `<div class="recipe-search-bar"><input id="log-recipe-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search recipes" aria-label="Search recipes" /><button type="button" class="button primary" data-action="add-recipe">+ Add recipe</button></div>`
-        : `<div class="log-food-controls"><input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" aria-label="Search food name" /><label class="sr-only" for="log-food-sort">Sort foods</label><select id="log-food-sort" class="text-field log-food-sort"><option value="">Sort by nutrient</option>${sortOptions}</select>${logFoodSortKey ? '<button type="button" class="button secondary log-food-clear" data-action="clear-log-food-sort">Clear</button>' : ''}</div>`}
+        : `<div class="log-food-controls"><input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" aria-label="Search food name" /><label class="sr-only" for="log-food-sort">Sort foods</label><select id="log-food-sort" class="text-field log-food-sort"><option value="">Sort by nutrient</option>${renderLogFoodSortOptions()}</select>${logFoodSortKey ? '<button type="button" class="button secondary log-food-clear" data-action="clear-log-food-sort">Clear</button>' : ''}</div>`}
       <div id="log-dialog-body">${isRecipes ? renderLogRecipesBody(search) : renderLogFoodsBody(search)}</div>
     </section>`;
   openDialog(dialog);
@@ -1708,7 +1721,7 @@ app.addEventListener('click', async (event) => {
       return;
     } else if (action === 'clear-log-food-sort') {
       logFoodSortKey = undefined;
-      showLogDialog(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
+      refreshLogFoods(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
       return;
     } else if (action === 'log-select-food' && id) {
       const food = state.foods.find((candidate) => candidate.id === id);
@@ -2544,14 +2557,12 @@ app.addEventListener('change', async (event) => {
   }
   if (target instanceof HTMLSelectElement && target.id === 'log-food-sort') {
     logFoodSortKey = target.value ? target.value as NutrientKey : undefined;
-    showLogDialog(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
+    refreshLogFoods(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
     document.querySelector<HTMLSelectElement>('#log-food-sort')?.focus();
     return;
   }
   if (target instanceof HTMLInputElement && target.id === 'log-food-search') {
-    const body = document.querySelector('#log-dialog-body');
-    if (body) body.innerHTML = renderLogFoodsBody(target.value);
-    else showLogDialog(target.value);
+    refreshLogFoods(target.value, false);
     return;
   }
   if (target instanceof HTMLInputElement && target.id === 'log-recipe-search') {
@@ -2630,8 +2641,7 @@ app.addEventListener('input', (event) => {
     return;
   }
   if (target instanceof HTMLInputElement && target.id === 'log-food-search') {
-    const body = document.querySelector('#log-dialog-body');
-    if (body) body.innerHTML = renderLogFoodsBody(target.value);
+    refreshLogFoods(target.value, false);
     return;
   }
   if (target instanceof HTMLInputElement && target.id === 'log-recipe-search') {
