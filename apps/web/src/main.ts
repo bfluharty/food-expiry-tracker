@@ -238,6 +238,7 @@ let reloadAfterUpdate = false;
 let editingCatalogFoodId: string | undefined;
 let logDialogContext: { foodId?: string; recipeId?: string; servings: string; date: string; entryId?: string } | undefined;
 let logDialogTab: 'foods' | 'recipes' = 'foods';
+let logFoodSortKey: NutrientKey | undefined;
 let recipeEditorState: {
   recipeId?: string;
   name: string;
@@ -1153,30 +1154,36 @@ function showGoalsDialog(profile?: Profile): void {
   openDialog(dialog);
 }
 
-function logFoodRowHtml(food: CatalogFood): string {
-  return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><small>${escapeHtml(food.category ?? 'Catalog food')}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-food" data-id="${escapeHtml(food.id)}">Edit</button><button type="button" class="text-button" data-action="delete-food" data-id="${escapeHtml(food.id)}">Delete</button></div></div>`;
+function logFoodRowHtml(food: CatalogFood, detail?: string): string {
+  return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><small>${escapeHtml(detail ?? food.category ?? 'Catalog food')}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-food" data-id="${escapeHtml(food.id)}">Edit</button><button type="button" class="text-button" data-action="delete-food" data-id="${escapeHtml(food.id)}">Delete</button></div></div>`;
 }
 
 function renderLogFoodsBody(search: string): string {
   const needle = search.trim().toLowerCase();
   const activeFoods = state.foods.filter((food) => !food.deletedAt);
-  const recentKeys = [...new Map(state.entries
-    .filter((entry) => !entry.deletedAt && entry.profileId === state.profile?.id && entry.foodId && !entry.recipeId)
-    .sort((a, b) => b.loggedAt.localeCompare(a.loggedAt))
-    .map((entry) => [`food:${entry.foodId}`, entry])).keys()];
-  const recentRows = recentKeys
-    .map((key) => {
-      const food = activeFoods.find((f) => f.id === key.slice(5));
-      return food ? logFoodRowHtml(food) : '';
-    })
-    .filter(Boolean)
-    .slice(0, 20)
-    .join('');
-  const foods = activeFoods.filter((food) => !needle || food.name.toLowerCase().includes(needle));
+  const sortEntry = logFoodSortKey ? NUTRIENT_REGISTRY.find((entry) => entry.key === logFoodSortKey) : undefined;
+  const foods = activeFoods
+    .filter((food) => !needle || food.name.toLowerCase().includes(needle))
+    .sort((first, second) => {
+      if (!sortEntry) return first.name.localeCompare(second.name);
+      const firstValue = first.nutrition.perServing[sortEntry.key];
+      const secondValue = second.nutrition.perServing[sortEntry.key];
+      if (firstValue === undefined && secondValue === undefined) return first.name.localeCompare(second.name);
+      if (firstValue === undefined) return 1;
+      if (secondValue === undefined) return -1;
+      return secondValue - firstValue || first.name.localeCompare(second.name);
+    });
+  const nutrientNote = sortEntry ? `<p class="empty-note">Showing highest ${escapeHtml(sortEntry.label.toLowerCase())} per serving first.</p>` : '';
   const foodRows = foods.length
-    ? foods.map(logFoodRowHtml).join('')
+    ? foods.map((food) => {
+      const value = sortEntry ? food.nutrition.perServing[sortEntry.key] : undefined;
+      const detail = sortEntry
+        ? `${food.category ?? 'Catalog food'} · ${value === undefined ? 'No value reported' : `${formatNutrientValue(sortEntry.key, value)} ${sortEntry.unit}/serving`}`
+        : undefined;
+      return logFoodRowHtml(food, detail);
+    }).join('')
     : '<p class="empty-note">No matching catalog foods.</p>';
-  return `${!needle && recentRows ? `<h3>Recent</h3>${recentRows}<h3>All foods</h3>` : ''}<div id="log-food-results">${foodRows}</div>`;
+  return `${nutrientNote}<div id="log-food-results">${foodRows}</div>`;
 }
 
 function renderLogRecipesBody(search: string): string {
@@ -1204,8 +1211,13 @@ function renderLogRecipesBody(search: string): string {
 function showLogDialog(search = ''): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
+  logFoodSortKey = undefined;
   const isRecipes = logDialogTab === 'recipes';
   const searchId = isRecipes ? 'log-recipe-search' : 'log-food-search';
+  const sortOptions = nutrientGroups.map((group) => `<optgroup label="${escapeHtml(group.label)}">${group.keys.map((key) => {
+    const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
+    return `<option value="${key}" ${key === logFoodSortKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
+  }).join('')}</optgroup>`).join('');
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
       <div class="dialog-heading"><div><h2>${isRecipes ? 'Choose a recipe' : 'Choose from your catalog'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>
@@ -1215,7 +1227,7 @@ function showLogDialog(search = ''): void {
       </div>
       ${isRecipes
         ? `<div class="recipe-search-bar"><input id="log-recipe-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search recipes" aria-label="Search recipes" /><button type="button" class="button primary" data-action="add-recipe">+ Add recipe</button></div>`
-        : `<label class="field-label" for="log-food-search">Search catalog</label><input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" />`}
+        : `<div class="log-food-controls"><input id="log-food-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" aria-label="Search food name" /><label class="sr-only" for="log-food-sort">Sort foods</label><select id="log-food-sort" class="text-field log-food-sort"><option value="">Sort by nutrient</option>${sortOptions}</select>${logFoodSortKey ? '<button type="button" class="button secondary log-food-clear" data-action="clear-log-food-sort">Clear</button>' : ''}</div>`}
       <div id="log-dialog-body">${isRecipes ? renderLogRecipesBody(search) : renderLogFoodsBody(search)}</div>
     </section>`;
   openDialog(dialog);
@@ -1690,8 +1702,13 @@ app.addEventListener('click', async (event) => {
       const kind = button.dataset.tabKind;
       if (kind === 'foods' || kind === 'recipes') {
         logDialogTab = kind;
+        logFoodSortKey = undefined;
         showLogDialog();
       }
+      return;
+    } else if (action === 'clear-log-food-sort') {
+      logFoodSortKey = undefined;
+      showLogDialog(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
       return;
     } else if (action === 'log-select-food' && id) {
       const food = state.foods.find((candidate) => candidate.id === id);
@@ -2523,6 +2540,12 @@ app.addEventListener('change', async (event) => {
       state.trendKey = target.value as NutrientKey;
       render();
     }
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id === 'log-food-sort') {
+    logFoodSortKey = target.value ? target.value as NutrientKey : undefined;
+    showLogDialog(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
+    document.querySelector<HTMLSelectElement>('#log-food-sort')?.focus();
     return;
   }
   if (target instanceof HTMLInputElement && target.id === 'log-food-search') {

@@ -415,6 +415,11 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .log-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; margin-bottom: 14px; background: #f2f4ee; border-radius: 10px; }
 .log-tab { border: 0; border-radius: 8px; min-height: 36px; background: transparent; color: #5b6c63; font-size: 13px; font-weight: 700; }
 .log-tab.active { background: #fff; color: var(--forest); box-shadow: 0 1px 3px #183c3114; }
+.log-food-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.log-food-controls .text-field { margin: 0; }
+#log-food-search { flex: 1; min-width: 0; }
+.log-food-sort { flex: 0 0 190px; cursor: pointer; }
+.log-food-clear { flex: none; }
 .recipe-search-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
 .recipe-search-bar .text-field { flex: 1; margin: 0; }
 dialog[open]:has(#log-dialog-body) { display: flex; flex-direction: column; }
