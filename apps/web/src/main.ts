@@ -150,7 +150,7 @@ function openDialog(dialog: HTMLDialogElement): void {
     dialog.querySelector<HTMLElement>('#log-dialog-body')?.scrollTo({ top: 0 });
   };
   resetScroll();
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   resetScroll();
   requestAnimationFrame(resetScroll);
 }
@@ -1211,7 +1211,6 @@ function renderLogRecipesBody(search: string): string {
 function showLogDialog(search = ''): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
-  logFoodSortKey = undefined;
   const isRecipes = logDialogTab === 'recipes';
   const searchId = isRecipes ? 'log-recipe-search' : 'log-food-search';
   const sortOptions = nutrientGroups.map((group) => `<optgroup label="${escapeHtml(group.label)}">${group.keys.map((key) => {
@@ -1697,6 +1696,7 @@ app.addEventListener('click', async (event) => {
       if (!state.foods.some((food) => !food.deletedAt) && !state.recipes.some((r) => !r.deletedAt)) {
         throw new Error('Foods appear after you add nutrition to pantry items.');
       }
+      logFoodSortKey = undefined;
       showLogDialog(); return;
     } else if (action === 'log-tab') {
       const kind = button.dataset.tabKind;
