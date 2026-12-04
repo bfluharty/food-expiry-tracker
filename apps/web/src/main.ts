@@ -1628,16 +1628,22 @@ const BUSY_MIN_VISIBLE_MS = 400;
 let busyStartedAt = 0;
 let busyClearTimer: number | undefined;
 
+function busyDialog(): HTMLDialogElement {
+  let dialog = document.querySelector<HTMLDialogElement>('#busy-dialog');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'busy-dialog';
+    dialog.className = 'busy-modal';
+    document.body.appendChild(dialog);
+  }
+  return dialog;
+}
+
 function clearBusy(): void {
   busyMessage = undefined;
-  app!.removeAttribute('inert');
   document.documentElement.style.overflow = '';
-  document.getElementById('busy-overlay')?.remove();
-  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
-  if (dialog) {
-    dialog.removeAttribute('inert');
-    dialog.querySelector('.dialog-busy')?.remove();
-  }
+  const dialog = document.querySelector<HTMLDialogElement>('#busy-dialog');
+  if (dialog?.open) dialog.close();
 }
 
 function setBusy(message?: string): void {
@@ -1646,30 +1652,10 @@ function setBusy(message?: string): void {
     busyClearTimer = undefined;
     if (!busyMessage) busyStartedAt = performance.now();
     busyMessage = message;
-    app!.setAttribute('inert', '');
     document.documentElement.style.overflow = 'hidden';
-    let overlay = document.getElementById('busy-overlay');
-    if (!overlay) {
-      overlay = document.createElement('div');
-      overlay.id = 'busy-overlay';
-      overlay.className = 'busy-overlay';
-      overlay.setAttribute('role', 'status');
-      overlay.innerHTML = '<div class="busy-card"><span class="busy-spinner" aria-hidden="true"></span><p class="busy-text"></p></div>';
-      document.body.appendChild(overlay);
-    }
-    const text = overlay.querySelector<HTMLElement>('.busy-text');
-    if (text) text.textContent = message;
-    const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
-    if (dialog?.open) {
-      dialog.setAttribute('inert', '');
-      if (!dialog.querySelector('.dialog-busy')) {
-        const veil = document.createElement('div');
-        veil.className = 'dialog-busy';
-        veil.setAttribute('aria-hidden', 'true');
-        veil.innerHTML = '<span class="busy-spinner"></span>';
-        dialog.appendChild(veil);
-      }
-    }
+    const dialog = busyDialog();
+    dialog.innerHTML = `<div class="busy-modal-card"><span class="busy-spinner" aria-hidden="true"></span><p>${escapeHtml(message)}</p></div>`;
+    if (!dialog.open) dialog.showModal();
     return;
   }
   const remaining = BUSY_MIN_VISIBLE_MS - (performance.now() - busyStartedAt);
