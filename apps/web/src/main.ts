@@ -1624,18 +1624,31 @@ function syncAppNotice(): void {
   syncNoticeDialogShift();
 }
 
+const BUSY_MIN_VISIBLE_MS = 400;
+let busyStartedAt = 0;
+let busyClearTimer: number | undefined;
+
+function clearBusy(): void {
+  busyMessage = undefined;
+  app!.removeAttribute('inert');
+  document.documentElement.style.overflow = '';
+  document.getElementById('busy-overlay')?.remove();
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (dialog) {
+    dialog.removeAttribute('inert');
+    dialog.querySelector('.dialog-busy')?.remove();
+  }
+}
+
 function setBusy(message?: string): void {
-  busyMessage = message;
   if (message) {
+    window.clearTimeout(busyClearTimer);
+    busyClearTimer = undefined;
+    if (!busyMessage) busyStartedAt = performance.now();
+    busyMessage = message;
     app!.setAttribute('inert', '');
     document.documentElement.style.overflow = 'hidden';
-  } else {
-    app!.removeAttribute('inert');
-    document.documentElement.style.overflow = '';
-  }
-  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
-  let overlay = document.getElementById('busy-overlay');
-  if (message) {
+    let overlay = document.getElementById('busy-overlay');
     if (!overlay) {
       overlay = document.createElement('div');
       overlay.id = 'busy-overlay';
@@ -1646,6 +1659,7 @@ function setBusy(message?: string): void {
     }
     const text = overlay.querySelector<HTMLElement>('.busy-text');
     if (text) text.textContent = message;
+    const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
     if (dialog?.open) {
       dialog.setAttribute('inert', '');
       if (!dialog.querySelector('.dialog-busy')) {
@@ -1656,12 +1670,13 @@ function setBusy(message?: string): void {
         dialog.appendChild(veil);
       }
     }
+    return;
+  }
+  const remaining = BUSY_MIN_VISIBLE_MS - (performance.now() - busyStartedAt);
+  if (remaining > 0) {
+    busyClearTimer = window.setTimeout(clearBusy, remaining);
   } else {
-    overlay?.remove();
-    if (dialog) {
-      dialog.removeAttribute('inert');
-      dialog.querySelector('.dialog-busy')?.remove();
-    }
+    clearBusy();
   }
 }
 
