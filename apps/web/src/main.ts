@@ -130,7 +130,7 @@ document.addEventListener('wheel', (event) => {
 // dismiss it; clicks on dialog content — or on the page element that opened
 // the modal, whose click is still bubbling when showModal() runs — never can.
 document.addEventListener('click', (event) => {
-  if (event.detail === 0) return;
+  if (event.detail === 0 || busyMessage) return;
   const openDialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
   if (!openDialogs.length) return;
   const target = event.target;
@@ -143,6 +143,13 @@ document.addEventListener('click', (event) => {
   if (closer) closer.click();
   else dialog.close();
 });
+
+document.addEventListener('cancel', (event) => {
+  if (busyMessage) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
 
 document.addEventListener('click', (event) => {
   if (!logFoodSortOpen) return;
@@ -260,6 +267,10 @@ let recipeEditorState: {
 let recipeDetailEntryId: string | undefined;
 let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
 let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
+let nutritionEditorOrigin: 'item' | 'detail' | undefined;
+let busyMessage: string | undefined;
+let noticeTimer: number | undefined;
+let noticeTimerKey = '';
 
 function alertWindow(): number {
   const parsed = Number(localStorage.getItem(settingKeys.window));
@@ -406,8 +417,9 @@ function render(): void {
   persistActiveFormDraft();
   if (!state.profile) {
     const selectable = state.profiles.filter((profile) => !profile.archivedAt && !profile.deletedAt);
-    app!.innerHTML = `<main class="page profile-picker"><section class="card"><p class="eyebrow">NUTRITION TRACKING</p><h1>Who's using Pantry?</h1><p class="settings-copy">Choose your profile to track food and daily goals on this device.</p>${selectable.length ? `<div class="profile-list">${selectable.map((profile) => `<button class="button secondary" data-action="select-profile" data-id="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</button>`).join('')}</div>` : '<p class="empty-note">Create the first profile to begin.</p>'}<button class="button primary" data-action="create-profile">Create new</button>${!localStorage.getItem(settingKeys.endpoint) ? '<button class="text-button" data-action="open-sync-settings">Connect sync to pull profiles</button>' : ''}</section><dialog id="item-dialog"></dialog></main>`;
+    app!.innerHTML = `<main class="page profile-picker"><section class="card"><p class="eyebrow">NUTRITION TRACKING</p><h1>Who's using Pantry?</h1><p class="settings-copy">Choose your profile to track food and daily goals on this device.</p>${selectable.length ? `<div class="profile-list">${selectable.map((profile) => `<button class="button secondary" data-action="select-profile" data-id="${escapeHtml(profile.id)}">${escapeHtml(profile.name)}</button>`).join('')}</div>` : '<p class="empty-note">Create the first profile to begin.</p>'}<button class="button primary" data-action="create-profile">Create new</button>${!localStorage.getItem(settingKeys.endpoint) ? '<button class="text-button" data-action="open-sync-settings">Connect sync to pull profiles</button>' : ''}</section></main>`;
     if (restoreActiveFormDraft()) render();
+    syncAppNotice();
     return;
   }
   const active = activeItems();
@@ -429,8 +441,6 @@ function render(): void {
       </div>
     </header>
     <section class="page">
-      ${state.error ? `<div class="notice error" role="alert">${escapeHtml(state.error)}<button data-action="dismiss" aria-label="Dismiss">×</button></div>` : ''}
-      ${state.notice ? `<div class="notice success" role="status">${escapeHtml(state.notice)}<button data-action="dismiss" aria-label="Dismiss">×</button></div>` : ''}
       ${state.updateAvailable ? '<div class="notice update-notice" role="status"><span>A Pantry update is ready. Restart to use the latest version.</span><button class="button secondary" data-action="apply-update">Restart to update</button><button class="update-later" data-action="dismiss-update" aria-label="Dismiss update notice">Later</button></div>' : ''}
       ${expiring.length || expired.length ? `
         <button class="alert-banner" data-action="show-attention">
@@ -457,10 +467,9 @@ function render(): void {
         <button type="button" class="${state.tab === 'settings' ? 'selected' : ''}" data-tab="settings"${state.tab === 'settings' ? ' aria-current="page"' : ''}><span>⚙</span>Settings</button>
       </nav>
     </section>
-    <dialog id="item-dialog"></dialog>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
   `;
   if (restoreActiveFormDraft()) render();
+  syncAppNotice();
 }
 
 function renderDashboard(active: FoodItem[], expiring: FoodItem[], expired: FoodItem[]): string {
@@ -835,6 +844,7 @@ function showItemDialog(id?: string): void {
         result.servingSizeFound ? '' : ' Serving size was not detected; enter it before saving.',
         nutritionDraft.servingsPerContainer ? '' : ' Servings per container was not detected; enter it on the food form to calculate package totals.'
       ].filter(Boolean).join('');
+      nutritionEditorOrigin = state.editingId ? 'item' : undefined;
       showNutritionEditor(
         state.editingId,
         nutritionDraft,
@@ -1543,6 +1553,106 @@ function flash(message: string): void {
   window.setTimeout(() => toast.classList.remove('visible'), 3200);
 }
 
+function popoverIsOpen(element: HTMLElement): boolean {
+  try {
+    return element.matches(':popover-open');
+  } catch {
+    return false;
+  }
+}
+
+function hideAppNotice(): void {
+  const el = document.getElementById('app-notice');
+  if (el) {
+    try {
+      if (popoverIsOpen(el)) el.hidePopover();
+    } catch { /* popover unsupported */ }
+    el.remove();
+  }
+  noticeTimerKey = '';
+  window.clearTimeout(noticeTimer);
+  noticeTimer = undefined;
+}
+
+function syncAppNotice(): void {
+  const message = state.error ?? state.notice;
+  if (!message) {
+    hideAppNotice();
+    return;
+  }
+  let el = document.getElementById('app-notice');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'app-notice';
+    el.className = 'notice app-notice';
+    el.setAttribute('popover', 'manual');
+    document.body.appendChild(el);
+  }
+  const isError = Boolean(state.error);
+  el.classList.toggle('error', isError);
+  el.classList.toggle('success', !isError);
+  el.setAttribute('role', isError ? 'alert' : 'status');
+  el.innerHTML = `${escapeHtml(message)}<button data-action="dismiss" aria-label="Dismiss">×</button>`;
+  try {
+    if (!popoverIsOpen(el)) el.showPopover();
+  } catch { /* popover unsupported: stays as a fixed banner */ }
+  const key = `${isError ? 'error' : 'notice'}:${message}`;
+  if (key !== noticeTimerKey) {
+    window.clearTimeout(noticeTimer);
+    noticeTimerKey = key;
+    noticeTimer = undefined;
+    if (!isError) {
+      noticeTimer = window.setTimeout(() => {
+        if (state.notice === message) {
+          state.notice = undefined;
+          syncAppNotice();
+        }
+      }, 5000);
+    }
+  }
+}
+
+function setBusy(message?: string): void {
+  busyMessage = message;
+  if (message) {
+    app!.setAttribute('inert', '');
+    document.documentElement.style.overflow = 'hidden';
+  } else {
+    app!.removeAttribute('inert');
+    document.documentElement.style.overflow = '';
+  }
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  let overlay = document.getElementById('busy-overlay');
+  if (message) {
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'busy-overlay';
+      overlay.className = 'busy-overlay';
+      overlay.setAttribute('role', 'status');
+      overlay.innerHTML = '<div class="busy-card"><span class="busy-spinner" aria-hidden="true"></span><p class="busy-text"></p></div>';
+      document.body.appendChild(overlay);
+    }
+    const text = overlay.querySelector<HTMLElement>('.busy-text');
+    if (text) text.textContent = message;
+    if (dialog?.open) {
+      dialog.setAttribute('inert', '');
+      if (!dialog.querySelector('.dialog-busy')) {
+        const veil = document.createElement('div');
+        veil.className = 'dialog-busy';
+        veil.setAttribute('aria-hidden', 'true');
+        veil.innerHTML = '<span class="busy-spinner"></span>';
+        dialog.appendChild(veil);
+      }
+    }
+  } else {
+    overlay?.remove();
+    if (dialog) {
+      dialog.removeAttribute('inert');
+      dialog.querySelector('.dialog-busy')?.remove();
+    }
+  }
+}
+
 function showError(error: unknown): void {
   state.error = error instanceof Error ? error.message : 'Something went wrong.';
   state.notice = undefined;
@@ -1552,6 +1662,7 @@ function showError(error: unknown): void {
 function clearError(): void {
   state.error = undefined;
   state.notice = undefined;
+  hideAppNotice();
 }
 
 function saveCsv(): void {
@@ -1659,7 +1770,8 @@ async function syncNow(): Promise<void> {
   await reload();
 }
 
-app.addEventListener('click', async (event) => {
+document.addEventListener('click', async (event) => {
+  if (busyMessage) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
   const chip = target.closest<HTMLElement>('[data-servings]');
@@ -1681,6 +1793,7 @@ app.addEventListener('click', async (event) => {
   }
   const action = button.dataset.action;
   const id = button.dataset.id;
+  if (action === 'close-scanner') return;
   try {
     clearError();
     if (action === 'select-profile' && id) {
@@ -1718,6 +1831,7 @@ app.addEventListener('click', async (event) => {
       state.showArchived = !state.showArchived; render(); return;
     } else if (action === 'restore-profile' && id) {
       const profile = await repository.getProfile(id); if (!profile) return;
+      setBusy('Restoring…');
       await repository.saveProfile({ ...profile, archivedAt: undefined, updatedAt: new Date().toISOString() });
       await reload(); state.notice = `${profile.name} was restored.`; render(); scheduleSync(); return;
     } else if (action === 'open-sync-settings') {
@@ -1787,11 +1901,14 @@ app.addEventListener('click', async (event) => {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
       if (!recipe) return;
       if (!window.confirm(`Delete recipe "${recipe.name}"? Past log entries will not be affected.`)) return;
+      setBusy('Deleting…');
       const now = new Date().toISOString();
       await repository.saveRecipe({ ...recipe, deletedAt: now, updatedAt: now });
       await reload();
       scheduleSync();
+      state.notice = 'Recipe deleted.';
       showLogDialog(document.querySelector<HTMLInputElement>('#log-recipe-search')?.value ?? '');
+      syncAppNotice();
       return;
     } else if (action === 'edit-food' && id) {
       const food = state.foods.find((candidate) => candidate.id === id);
@@ -1806,10 +1923,13 @@ app.addEventListener('click', async (event) => {
         ? ` ${usedBy.length} recipe${usedBy.length === 1 ? '' : 's'} use${usedBy.length === 1 ? 's' : ''} it (${usedBy.map((recipe) => recipe.name).join(', ')}); they will keep working.`
         : '';
       if (!window.confirm(`Delete food "${food.name}"?${recipeNote} Past entries stay as logged.`)) return;
+      setBusy('Deleting…');
       await repository.deleteFood(food.id);
       await reload();
       scheduleSync();
+      state.notice = 'Food deleted.';
       showLogDialog(document.querySelector<HTMLInputElement>('#log-food-search')?.value ?? '');
+      syncAppNotice();
       return;
     } else if (action === 'cancel-food-editor') {
       const returnTo = foodEditorState?.returnTo;
@@ -1845,6 +1965,7 @@ app.addEventListener('click', async (event) => {
       else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
     } else if (action === 'retry-recipe-sync') {
+      setBusy('Syncing…');
       await syncWhenConfigured();
       if (id) {
         const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
@@ -1867,6 +1988,7 @@ app.addEventListener('click', async (event) => {
       }
       if (entry.date === today()) throw new Error('Entries can only be copied from another day.');
       if (!state.profile) throw new Error('Choose a profile before copying a food log entry.');
+      setBusy('Saving…');
       if (!Number.isFinite(entry.servings) || entry.servings <= 0 || entry.servings > 100
         || Number(entry.servings.toFixed(2)) !== entry.servings) {
         throw new Error('This entry has an invalid number of servings and cannot be copied.');
@@ -1935,15 +2057,18 @@ app.addEventListener('click', async (event) => {
       return;
     } else if (action === 'delete-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id); if (!entry) return;
-      const now = new Date().toISOString(); await repository.saveLogEntry({ ...entry, deletedAt: now, updatedAt: now }); await reload(); return;
+      setBusy('Deleting…');
+      const now = new Date().toISOString(); await repository.saveLogEntry({ ...entry, deletedAt: now, updatedAt: now }); state.notice = 'Entry deleted.'; await reload(); return;
     } else if (action === 'switch-profile') {
       localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); return;
     } else if (action === 'archive-profile') {
       if (!state.profile || !window.confirm(`Archive ${state.profile.name}?`)) return;
+      setBusy('Archiving…');
       const now = new Date().toISOString(); await repository.saveProfile({ ...state.profile, archivedAt: now, updatedAt: now });
       localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); return;
     } else if (action === 'delete-profile') {
       if (!state.profile || !window.confirm(`Permanently delete ${state.profile.name} and all of their nutrition history? This cannot be undone.`)) return;
+      setBusy('Deleting…');
       const now = new Date().toISOString(); const profileId = state.profile.id;
       await repository.saveProfile({ ...state.profile, deletedAt: now, updatedAt: now });
       await repository.purgeProfileLogs(profileId);
@@ -2022,6 +2147,7 @@ app.addEventListener('click', async (event) => {
             state.notice = 'Barcode saved with pending nutrition. It will resolve when you are online.';
           }
           persistActiveFormDraft();
+          syncAppNotice();
         },
         onError: showError
       });
@@ -2083,8 +2209,10 @@ app.addEventListener('click', async (event) => {
         pendingItemDraft = captureItemDraft(itemForm);
       }
       if (button.dataset.foodSource === 'catalog' && id) {
+        nutritionEditorOrigin = undefined;
         showNutritionEditor(undefined, undefined, undefined, id);
       } else {
+        nutritionEditorOrigin = itemForm ? 'item' : 'detail';
         showNutritionEditor(id ?? state.editingId);
       }
       const servingsEditor = document.querySelector<HTMLInputElement>('#nutrition-servings');
@@ -2184,6 +2312,7 @@ app.addEventListener('click', async (event) => {
       state.notice = 'Sync settings saved on this device.';
       state.syncStatus = 'Ready to sync';
     } else if (action === 'sync-now') {
+      setBusy('Syncing…');
       await syncNow();
       return;
     } else if (action === 'persist') {
@@ -2207,6 +2336,7 @@ app.addEventListener('click', async (event) => {
       const item = state.items.find((candidate) => candidate.id === id);
       if (!item) throw new Error('The item no longer exists.');
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      setBusy('Deleting…');
       await repository.delete(id);
       scheduleSync();
       state.notice = `Removed ${item.name} from your pantry.`;
@@ -2222,6 +2352,7 @@ app.addEventListener('click', async (event) => {
       const item = state.items.find((candidate) => candidate.id === id);
       if (!item) throw new Error('The item no longer exists.');
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      setBusy('Updating…');
       if (item.quantity <= 1) await repository.delete(id);
       else await repository.update(id, { ...item, quantity: item.quantity - 1 });
       scheduleSync();
@@ -2229,6 +2360,7 @@ app.addEventListener('click', async (event) => {
     } else if (action === 'undo' && id) {
       const item = state.items.find((candidate) => candidate.id === id);
       if (item) {
+        setBusy('Restoring…');
         await repository.restore(item);
         scheduleSync();
       }
@@ -2239,10 +2371,12 @@ app.addEventListener('click', async (event) => {
     state.syncing = false;
     state.syncStatus = 'Sync issue';
     showError(error);
+  } finally {
+    setBusy();
   }
 });
 
-app.addEventListener('keydown', (event) => {
+document.addEventListener('keydown', (event) => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
   const target = event.target;
   if (!(target instanceof HTMLElement) || !target.classList.contains('nutrition-toggle-wrap')) return;
@@ -2250,10 +2384,15 @@ app.addEventListener('keydown', (event) => {
   target.click();
 });
 
-app.addEventListener('submit', async (event) => {
+document.addEventListener('submit', async (event) => {
+  if (busyMessage) {
+    event.preventDefault();
+    return;
+  }
   if (event.target instanceof HTMLFormElement && event.target.id === 'profile-sync-form') {
     event.preventDefault();
     try {
+      setBusy('Saving…');
       const form = event.target;
       const endpoint = (form.querySelector('#profile-sync-endpoint') as HTMLInputElement)?.value.trim() ?? '';
       const lookupEndpoint = (form.querySelector('#profile-lookup-endpoint') as HTMLInputElement)?.value.trim() ?? '';
@@ -2272,22 +2411,26 @@ app.addEventListener('submit', async (event) => {
       await syncWhenConfigured();
       await reload();
     } catch (error) { showError(error); }
+    finally { setBusy(); }
     return;
   }
   if (event.target instanceof HTMLFormElement && (event.target.id === 'log-food-form' || event.target.id === 'edit-log-form' || event.target.id === 'log-recipe-form')) {
     event.preventDefault();
     try {
+      setBusy('Saving…');
       const form = event.target;
       const servings = Number((form.querySelector('#log-servings') as HTMLInputElement)?.value);
       if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(2)) !== servings) {
         throw new Error('Servings must be between 0.01 and 100 with at most two decimals.');
       }
+      let savedMessage = 'Entry saved.';
       if (event.target.id === 'edit-log-form') {
         const id = (form.querySelector('#log-entry-id') as HTMLInputElement)?.value;
         const entry = state.entries.find((candidate) => candidate.id === id);
         if (!entry) throw new Error('The log entry no longer exists.');
         const now = new Date().toISOString();
         await repository.saveLogEntry({ ...entry, servings, totals: scaleEntryTotals(entry, servings), updatedAt: now });
+        savedMessage = 'Entry updated.';
       } else if (event.target.id === 'log-recipe-form') {
         const recipeId = (form.querySelector('#log-recipe-id') as HTMLInputElement)?.value;
         const recipe = state.recipes.find((candidate) => candidate.id === recipeId && !candidate.deletedAt);
@@ -2312,6 +2455,7 @@ app.addEventListener('submit', async (event) => {
           loggedAt: now,
           updatedAt: now
         });
+        savedMessage = `Logged ${recipe.name}.`;
       } else {
         const foodId = (form.querySelector('#log-food-id') as HTMLInputElement)?.value;
         const food = state.foods.find((candidate) => candidate.id === foodId);
@@ -2322,17 +2466,30 @@ app.addEventListener('submit', async (event) => {
         if (entries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
         const now = new Date().toISOString();
         await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), loggedAt: now, updatedAt: now });
+        savedMessage = `Logged ${food.name}.`;
       }
       logDialogContext = undefined;
       recipeNutritionReturnTo = undefined;
-      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
-      await reload(); scheduleSync();
+      const isEdit = event.target.id === 'edit-log-form';
+      const searchId = logDialogTab === 'recipes' ? '#log-recipe-search' : '#log-food-search';
+      const search = document.querySelector<HTMLInputElement>(searchId)?.value ?? '';
+      await reload();
+      scheduleSync();
+      state.notice = savedMessage;
+      if (isEdit) {
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      } else {
+        showLogDialog(search);
+      }
+      syncAppNotice();
     } catch (error) { showError(error); }
+    finally { setBusy(); }
     return;
   }
   if (event.target instanceof HTMLFormElement && event.target.id === 'recipe-form') {
     event.preventDefault();
     try {
+      setBusy('Saving…');
       if (!recipeEditorState) return;
       const form = event.target;
       const name = ((form.querySelector('#recipe-name') as HTMLInputElement)?.value ?? '').trim();
@@ -2368,20 +2525,25 @@ app.addEventListener('submit', async (event) => {
       recipeEditorState = undefined;
       await reload();
       scheduleSync();
+      state.notice = 'Recipe saved.';
       if (returnTo === 'log') {
         logDialogTab = 'recipes';
-        showLogDialog();
+        const search = document.querySelector<HTMLInputElement>('#log-recipe-search')?.value ?? '';
+        showLogDialog(search);
       } else if (returnTo && typeof returnTo === 'object') {
         showRecipeDetailDialog(recipe.id, returnTo.entryId);
       } else {
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       }
+      syncAppNotice();
     } catch (error) { showError(error); }
+    finally { setBusy(); }
     return;
   }
   if (event.target instanceof HTMLFormElement && event.target.id === 'goals-form') {
     event.preventDefault();
     try {
+      setBusy('Saving…');
       const form = event.target;
       const existing = state.profile;
       const name = String(new FormData(form).get('profile-name') ?? '').trim();
@@ -2398,14 +2560,19 @@ app.addEventListener('submit', async (event) => {
       const now = new Date().toISOString();
       const profile: Profile = existing ? { ...existing, name, targets, monitored, updatedAt: now } : { id: crypto.randomUUID(), name, targets, monitored, createdAt: now, updatedAt: now };
       await repository.saveProfile(profile); localStorage.setItem('currentProfileId', profile.id); state.profile = profile;
+      state.notice = 'Profile saved.';
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close(); await reload(); scheduleSync();
     } catch (error) { showError(error); }
+    finally { setBusy(); }
     return;
   }
   if (event.target instanceof HTMLFormElement && event.target.id === 'nutrition-form') {
     event.preventDefault();
     try {
+      setBusy('Saving…');
       const form = event.target;
+      const editorOrigin = nutritionEditorOrigin;
+      nutritionEditorOrigin = undefined;
       const existing = state.editingId ? state.items.find((item) => item.id === state.editingId) : undefined;
       const catalogFood = editingCatalogFoodId
         ? state.foods.find((food) => food.id === editingCatalogFoodId)
@@ -2434,7 +2601,8 @@ app.addEventListener('submit', async (event) => {
         clearActiveFormDraft();
         resetScannedFoodData();
         await reload();
-        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+        if (editorOrigin === 'item') showItemDialog(existing.id);
+        else showNutritionDetailDialog(existing.id);
       } else {
         scannedNutrition = nutrition;
         scannedServingsBasis = 'user';
@@ -2445,14 +2613,18 @@ app.addEventListener('submit', async (event) => {
         pendingItemDraft = undefined;
       }
       state.notice = 'Nutrition has been saved.';
+      syncAppNotice();
     } catch (error) {
       showError(error);
+    } finally {
+      setBusy();
     }
     return;
   }
   if (event.target instanceof HTMLFormElement && event.target.id === 'food-form') {
     event.preventDefault();
     try {
+      setBusy('Saving…');
       clearError();
       const editing = foodEditorState;
       if (!editing) throw new Error('The food editor is no longer available.');
@@ -2475,14 +2647,18 @@ app.addEventListener('submit', async (event) => {
       await reload();
       state.notice = 'Food saved.';
       showLogDialog();
+      syncAppNotice();
     } catch (error) {
       showError(error);
+    } finally {
+      setBusy();
     }
     return;
   }
   if (!(event.target instanceof HTMLFormElement) || event.target.id !== 'item-form') return;
   event.preventDefault();
   try {
+    setBusy('Saving…');
     clearError();
     const addToPantry = event.target.querySelector<HTMLInputElement>('#add-to-pantry');
     if (addToPantry && !addToPantry.checked) {
@@ -2560,10 +2736,12 @@ app.addEventListener('submit', async (event) => {
       return;
     }
     showError(error);
+  } finally {
+    setBusy();
   }
 });
 
-app.addEventListener('change', async (event) => {
+document.addEventListener('change', async (event) => {
   persistActiveFormDraft();
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
@@ -2636,11 +2814,13 @@ csvInput.addEventListener('change', async () => {
   const file = csvInput.files?.[0];
   if (!file) return;
   try {
+    setBusy('Importing…');
     await importCsv(file);
     scheduleSync();
   } catch (error) {
     showError(error);
   } finally {
+    setBusy();
     csvInput.value = '';
   }
 });
@@ -2648,10 +2828,10 @@ csvInput.addEventListener('change', async () => {
 nutritionImportInput.addEventListener('change', async () => {
   const file = nutritionImportInput.files?.[0];
   if (!file) return;
-  try { await importNutrition(file); scheduleSync(); } catch (error) { showError(error); } finally { nutritionImportInput.value = ''; }
+  try { setBusy('Importing…'); await importNutrition(file); scheduleSync(); } catch (error) { showError(error); } finally { setBusy(); nutritionImportInput.value = ''; }
 });
 
-app.addEventListener('input', (event) => {
+document.addEventListener('input', (event) => {
   persistActiveFormDraft();
   const target = event.target;
   if (target instanceof HTMLInputElement && target.id === 'search') {
