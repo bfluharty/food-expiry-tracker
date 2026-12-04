@@ -1,3 +1,5 @@
+import type { NutrientClass } from './nutrient-class.js';
+
 export const FOOD_CATEGORIES = ['Drink', 'Fruit', 'Grain', 'Meal', 'Meat/Beans', 'Medicine', 'Nuts/Seeds', 'Snack', 'Veggie', 'Vitamin', 'Misc'] as const;
 export type FoodCategory = typeof FOOD_CATEGORIES[number];
 
@@ -114,6 +116,7 @@ export interface Profile {
   name: string;
   targets: Partial<Record<NutrientKey, number>>;
   monitored: NutrientKey[];
+  tracking?: Partial<Record<NutrientKey, NutrientClass>>;
   archivedAt?: string;
   createdAt: string;
   updatedAt: string;

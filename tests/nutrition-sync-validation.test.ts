@@ -8,9 +8,19 @@ describe('nutrition sync validation', () => {
   it('accepts a valid empty sync request', () => {
     expect(nutritionSyncRequestError({ cursors: {}, changes: { profiles: [], foods: [], logs: [] }, pullLogsFor: [] })).toBeUndefined();
   });
-  it('rejects future logs and invalid goal classes', () => {
+  it('rejects future logs and invalid goal keys', () => {
     expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [id], changes: { profiles: [], foods: [], logs: [{ id, profileId: id, foodId: id, foodName: 'Food', date: '2999-01-01', servings: 1, totals: {}, loggedAt: now, updatedAt: now }] } })).toMatch(/invalid date/i);
-    expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { foods: [], logs: [], profiles: [{ id, name: 'Alex', targets: { caffeine: 1 }, monitored: [], createdAt: now, updatedAt: now }] } })).toMatch(/invalid targets/i);
+    expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { foods: [], logs: [], profiles: [{ id, name: 'Alex', targets: { notANutrient: 1 }, monitored: [], createdAt: now, updatedAt: now }] } })).toMatch(/invalid targets/i);
+    expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { foods: [], logs: [], profiles: [{ id, name: 'Alex', targets: {}, monitored: ['notANutrient'], createdAt: now, updatedAt: now }] } })).toMatch(/invalid monitored/i);
+  });
+
+  it('accepts per-profile tracking overrides and rejects malformed ones', () => {
+    const base = { id, name: 'Alex', targets: { caffeine: 400 }, monitored: [], createdAt: now, updatedAt: now };
+    const check = (tracking: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [{ ...base, tracking }], foods: [], logs: [] } });
+    expect(check({ caffeine: 'target', sodium: 'monitor' })).toBeUndefined();
+    expect(check({ caffeine: 'off' })).toMatch(/invalid tracking/i);
+    expect(check({ notANutrient: 'target' })).toMatch(/invalid tracking/i);
+    expect(check('target')).toMatch(/invalid tracking/i);
   });
 
   it('rejects profile targets outside the allowed range', () => {

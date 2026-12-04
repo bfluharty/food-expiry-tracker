@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averages, catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, catalogIdKeyFor, dataCoverage, dayTotals, foodIdFor, foodIdForKey, scaleEntryTotals, status } from '../packages/core/src/index.js';
+import { averages, catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, catalogIdKeyFor, dataCoverage, dayTotals, effectiveClass, foodIdFor, foodIdForKey, scaleEntryTotals, status } from '../packages/core/src/index.js';
 import type { FoodItem, LogEntry, Profile } from '../packages/core/src/types.js';
 
 const profile: Profile = { id: crypto.randomUUID(), name: 'Alex', targets: { calories: 2000, sodium: 2300 }, monitored: ['caffeine'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
@@ -14,6 +14,18 @@ describe('nutrition tracking core', () => {
     expect(status(profile, 'sodium', 1840)).toBe('ok');
     expect(status(profile, 'sodium', 1841)).toBe('near');
     expect(status(profile, 'sodium', 2301)).toBe('over');
+  });
+
+  it('honors per-profile tracking overrides', () => {
+    expect(effectiveClass(profile, 'sodium')).toBe('limit');
+    const customized: Profile = { ...profile, targets: { caffeine: 400, protein: 150 }, monitored: ['sodium'], tracking: { caffeine: 'target', protein: 'monitor', sodium: 'monitor' } };
+    expect(effectiveClass(customized, 'caffeine')).toBe('target');
+    expect(effectiveClass(customized, 'protein')).toBe('monitor');
+    expect(effectiveClass(customized, 'sodium')).toBe('monitor');
+    expect(status(customized, 'caffeine', 300)).toBe('in_progress');
+    expect(status(customized, 'caffeine', 400)).toBe('met');
+    expect(status(customized, 'protein', 100)).toBe('neutral');
+    expect(status(customized, 'sodium', 9999)).toBe('neutral');
   });
 
   it('keeps unknown values distinct from zeros', () => {

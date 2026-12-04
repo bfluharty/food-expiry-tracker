@@ -31,8 +31,8 @@ Logging consumption is **completely independent of the pantry**. Logging never c
 |---|---|
 | Devices | No shared devices; each device remembers its last-used profile; switching is in Settings |
 | Profile fields | Name only (rename, archive, permanent delete supported) |
-| Goal classes | Hardcoded per nutrient (section 5); not configurable per profile |
-| Monitor nutrients | A show/hide toggle; displayed as a solid grey bar with the amount, no goal |
+| Goal classes | Hardcoded defaults per nutrient (section 5); each profile may override the class of any nutrient |
+| Monitor nutrients | Selected via the per-nutrient mode dropdown; displayed as a solid grey bar with the amount, no goal |
 | Over-target | Only calories gets a "too high" state; other Target nutrients are simply "met" at or above 100% |
 | Limit status | Green up to 80%, amber from 80% to 100%, red over 100% |
 | Targets over time | One current set of targets, used for all history |
@@ -49,9 +49,9 @@ Logging consumption is **completely independent of the pantry**. Logging never c
 2. **No change to the pantry item schema or the existing `/sync` item protocol.** Catalog food IDs are derivable (section 6.2), so items do not store a `foodId`.
 3. The earlier spec's non-goal about consumption tracking no longer applies; nothing else in it is revoked.
 
-## 5. Nutrient classification (hardcoded)
+## 5. Nutrient classification (defaults, per-profile overridable)
 
-`packages/core/src/nutrient-class.ts` exports `nutrientClass: Record<NutrientKey, 'target' | 'limit' | 'monitor' | undefined>` and display ordering/groups. This is the single source of truth; do not make it user-editable.
+`packages/core/src/nutrient-class.ts` exports `nutrientClass: Record<NutrientKey, 'target' | 'limit' | 'monitor' | undefined>` — the built-in default class for each nutrient — plus `effectiveClass(profile, key)`, which returns `profile.tracking[key]` when present and the default otherwise. `nutrientGroups` provides display ordering by food type (macros, fatty acids, vitamins, minerals, other); it no longer groups by class because classes are per-profile.
 
 **Target (meet consistently)**
 
@@ -111,8 +111,9 @@ Upsert content: `idKey`, `name`, `category`, `barcode` and `nutrition` copied fr
 interface Profile {
   id: string;                         // UUID
   name: string;                       // 1-60 chars, unique case-insensitively among non-archived profiles
-  targets: Partial<Record<NutrientKey, number>>;  // Target and Limit nutrients only
-  monitored: NutrientKey[];           // Monitor nutrients to show
+  targets: Partial<Record<NutrientKey, number>>;  // numeric goal for nutrients whose effective class is target or limit
+  monitored: NutrientKey[];           // nutrients whose effective class is monitor
+  tracking?: Partial<Record<NutrientKey, NutrientClass>>;  // per-profile class overrides; absent keys use the section 5 defaults
   archivedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -120,8 +121,9 @@ interface Profile {
 }
 ```
 
-- A blank target means "not tracked" (omit the key). `0` is a valid value (for example a trans-fat limit of 0). Values are finite numbers >= 0 and <= 1,000,000 in canonical units.
-- Only nutrients with a class `target` or `limit` appear in `targets`; only `monitor` nutrients appear in `monitored`.
+- A nutrient's effective class is `tracking[key]` when present, otherwise the section 5 default. `tracking` stores only deviations from the defaults.
+- A nutrient is tracked on the Nutrition tab when its effective class is `monitor` and it appears in `monitored`, or its effective class is `target`/`limit` and it has an entry in `targets`.
+- `0` is a valid target value (for example a trans-fat limit of 0). Values are finite numbers >= 0 and <= 1,000,000 in canonical units.
 
 ### 7.2 First launch and switching
 
@@ -133,13 +135,14 @@ interface Profile {
 
 ### 7.3 Goals editor (profile creation and Settings)
 
-One shared component showing **every** nutrient that has a class, in the group order of section 5, with its unit:
+One shared component showing **every** registry nutrient (including classless ones such as `alcohol`), in the group order of section 5, with its unit:
 
-- Target and Limit nutrients: numeric input (blank = not tracked). Show the class (Target / Limit) subtly.
-- Monitor nutrients: a toggle (show / hide).
-- Save validates numbers; the profile's `updatedAt` is bumped and `syncPending` set.
+- Each row has a mode selector: **Off / Target / Limit / Monitor**, preselected to the nutrient's current effective tracked mode (Off when untracked) and annotated with its default class.
+- Target and Limit modes show a numeric goal input (required when the mode is selected); Monitor needs no value.
+- A **Fill goals from FDA daily values** button prefills goal inputs from the registry's `dailyValue` where present.
+- Save validates numbers, rebuilds `targets`/`monitored`, and stores only non-default classes in `tracking`; the profile's `updatedAt` is bumped and `syncPending` set.
 
-Only nutrients with a value (or a monitored toggle on) appear on the Nutrition tab.
+Only nutrients with a value (Target/Limit) or a Monitor selection appear on the Nutrition tab.
 
 ### 7.4 Profile management (Settings)
 
@@ -177,7 +180,7 @@ Rules:
 
 - `dayTotals(entries)`: per-nutrient sum of `totals` over non-deleted entries for one profile and day. A nutrient is **unknown** for the day if no entry reports it.
 - `dataCoverage(entries, key)`: `{ reported, total }`, the entries that report the key versus all entries that day. Used for the "partial data" indicator.
-- `status(profile, key, consumed)`:
+- `status(profile, key, consumed)` uses the nutrient's **effective class** (`effectiveClass(profile, key)`):
   - **Target**: `consumed / target`. Under 100% is `in_progress`; 100% or more is `met`. **Calories only:** 100% to 110% is `met`; over 110% is `over`.
   - **Limit**: up to 80% `ok` (green); over 80% to 100% `near` (amber); over 100% `over` (red).
   - **Monitor**: always `neutral` (grey).
@@ -259,7 +262,7 @@ Behavior: last-write-wins on `updatedAt` per record (conditional writes); tombst
 
 ### 10.2 Validation
 
-Extend core validation: ID formats, name lengths, `date` is a real ISO date not in the future, `servings` in range, nutrient keys in the registry, numbers finite and non-negative, `targets` containing only `target`/`limit` keys, `monitored` containing only `monitor` keys, serialized record size <= 4 KB. Reject malformed requests with `400` as today.
+Extend core validation: ID formats, name lengths, `date` is a real ISO date not in the future, `servings` in range, nutrient keys in the registry, numbers finite and non-negative, `targets` and `monitored` containing only registry keys, `tracking` containing only registry keys mapped to `target`/`limit`/`monitor`, serialized record size <= 4 KB. Reject malformed requests with `400` as today.
 
 ## 11. AWS backend
 
@@ -326,11 +329,11 @@ Verify with real numbers before finalizing: pantry sync scans `FoodItemsV2` (ite
 
 Vitest, pure logic in `packages/core` (no browser or AWS emulator):
 
-- Nutrient registry additions and the classification map (every classed key exists in the registry; every class in section 5 matches exactly).
+- Nutrient registry additions and the default classification map (every classed key exists in the registry; every class in section 5 matches exactly), plus `effectiveClass` override resolution.
 - Deterministic food IDs (barcode vs name+category, normalization, stability).
 - Catalog upsert eligibility and no-op detection.
-- `dayTotals`, coverage, `status` thresholds for each class and the calories-only exception (boundaries at 80%, 100%, 110%), averages that skip empty days, edit-servings scaling.
-- Profile and goals validation (blank vs 0, class-restricted keys, uniqueness).
+- `dayTotals`, coverage, `status` thresholds for each class and the calories-only exception (boundaries at 80%, 100%, 110%), averages that skip empty days, edit-servings scaling, per-profile class overrides.
+- Profile and goals validation (values vs 0, registry-key restrictions, `tracking` shape, uniqueness).
 - Sync validation for new record types and size limits.
 - Handler tests with mocked DynamoDB for `/nutrition-sync`: auth, LWW conflicts, tombstones, cursor and overlap behavior, pagination, profile purge idempotency.
 - IndexedDB v4 migration and backfill (isolate the logic for testability).
@@ -351,7 +354,7 @@ Manual QA (record in the PR): first launch picker, create/switch/rename/archive/
 ## 15. Acceptance criteria
 
 - On a fresh device the user must pick or create a profile; later launches go straight in with the same profile; Switch user works from Settings.
-- Goals are editable for every classed nutrient; only nutrients with a value (or monitor toggle on) show on the Nutrition tab; classes match section 5 exactly.
+- Goals are editable for every registry nutrient via the mode dropdown; only nutrients with a value (Target/Limit) or Monitor mode show on the Nutrition tab; default classes match section 5 and overrides are honored everywhere status is computed.
 - Logging a food with fractional servings immediately updates the day's totals and statuses; history views reflect past days using current targets.
 - Past entries are unaffected by later edits to a food; unknown nutrients are never counted as zero and show a partial-data indicator.
 - Pantry quantities are never changed by logging, and logging is impossible for foods not in the catalog.

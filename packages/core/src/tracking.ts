@@ -1,5 +1,5 @@
 import type { CatalogFood, LogEntry, NutrientKey, Profile } from './types.js';
-import { nutrientClass } from './nutrient-class.js';
+import { effectiveClass } from './nutrient-class.js';
 
 export function dayTotals(entries: readonly LogEntry[]): Partial<Record<NutrientKey, number>> {
   const totals: Partial<Record<NutrientKey, number>> = {};
@@ -16,7 +16,7 @@ export function dataCoverage(entries: readonly LogEntry[], key: NutrientKey): { 
 
 export type TrackingStatus = 'in_progress' | 'met' | 'over' | 'ok' | 'near' | 'neutral' | 'untracked';
 export function status(profile: Profile, key: NutrientKey, consumed: number | undefined): TrackingStatus {
-  const kind = nutrientClass[key];
+  const kind = effectiveClass(profile, key);
   if (kind === 'monitor') return 'neutral';
   const goal = profile.targets[key];
   if (goal === undefined || consumed === undefined || !kind) return 'untracked';

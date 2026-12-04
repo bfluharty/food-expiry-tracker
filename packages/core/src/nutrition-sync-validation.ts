@@ -1,7 +1,6 @@
 import { isValidIsoDate, todayInTimezone } from './dates.js';
 import { canonicalBarcode } from './barcode.js';
 import { foodIdForKey } from './catalog.js';
-import { nutrientClass } from './nutrient-class.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
 import type { CatalogFood, LogEntry, NutritionSyncRequest, Profile, Recipe } from './types.js';
 import { nutritionValidationError } from './nutrition-validation.js';
@@ -16,9 +15,13 @@ function profileError(value: unknown): string | undefined {
   const profile = value as Profile;
   if (!value || typeof value !== 'object' || !validId(profile.id)) return 'must have a UUID id';
   if (typeof profile.name !== 'string' || !profile.name.trim() || profile.name.length > 60) return 'must have a 1–60 character name';
-  if (!profile.targets || !validNumbers(profile.targets) || Object.keys(profile.targets).some((key) => !['target', 'limit'].includes(nutrientClass[key as keyof typeof nutrientClass] ?? ''))) return 'has invalid targets';
+  if (!profile.targets || !validNumbers(profile.targets)) return 'has invalid targets';
   if (Object.values(profile.targets).some((value) => typeof value !== 'number' || value > 1_000_000)) return 'has invalid targets';
-  if (!Array.isArray(profile.monitored) || profile.monitored.some((key) => nutrientClass[key] !== 'monitor')) return 'has invalid monitored nutrients';
+  if (!Array.isArray(profile.monitored) || profile.monitored.some((key) => !NUTRIENT_KEYS.includes(key as (typeof NUTRIENT_KEYS)[number]))) return 'has invalid monitored nutrients';
+  if (profile.tracking !== undefined) {
+    if (typeof profile.tracking !== 'object' || profile.tracking === null || Array.isArray(profile.tracking)) return 'has invalid tracking';
+    if (Object.entries(profile.tracking).some(([key, value]) => !NUTRIENT_KEYS.includes(key as (typeof NUTRIENT_KEYS)[number]) || !['target', 'limit', 'monitor'].includes(value as string))) return 'has invalid tracking';
+  }
   if (!timestamp(profile.createdAt) || !timestamp(profile.updatedAt) || (profile.archivedAt && !timestamp(profile.archivedAt)) || (profile.deletedAt && !timestamp(profile.deletedAt))) return 'has invalid timestamps';
   return sizeOk(profile) ? undefined : 'exceeds 4 KB';
 }

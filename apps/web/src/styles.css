@@ -322,6 +322,11 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
   grid-template-columns: minmax(0, 1fr) 190px;
   gap: 12px;
 }
+.nutrition-detail-dialog .nutrition-mode-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.nutrition-mode-select { min-width: 104px; }
+.nutrition-mode-value { width: 88px; }
 .nutrition-detail-dialog .nutrition-row > span {
   display: flex;
   align-items: baseline;
@@ -484,6 +489,9 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
   .nutrition-editor { padding: 20px 18px max(18px, env(safe-area-inset-bottom)); }
   .nutrition-detail-dialog { padding: 16px; }
   .nutrition-detail-dialog .nutrition-row { grid-template-columns: minmax(0, 1fr) 120px; gap: 8px; }
+  .nutrition-detail-dialog .nutrition-mode-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .nutrition-mode-select { min-width: 92px; }
+  .nutrition-mode-value { width: 76px; }
   .scanner-panel { padding: 18px 17px max(18px, env(safe-area-inset-bottom)); }
   .scanner-panel video { height: min(30vh, 240px); }
   .nutrition-card { padding: 16px; }

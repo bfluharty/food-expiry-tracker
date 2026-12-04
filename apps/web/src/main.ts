@@ -23,6 +23,7 @@ import {
   scaleEntryTotals,
   averages,
   nutrientClass,
+  effectiveClass,
   nutrientGroups,
   status as trackingStatus,
   recipePerServing,
@@ -591,11 +592,14 @@ function renderNutrition(): string {
   const entries = state.entries.filter((entry) => entry.date === state.nutritionDate && !entry.deletedAt);
   const canCopyEntries = state.nutritionDate !== today();
   const totals = dayTotals(entries);
-  const tracked = (key: NutrientKey) => nutrientClass[key] === 'monitor'
-    ? profile.monitored.includes(key) : profile.targets[key] !== undefined;
+  const tracked = (key: NutrientKey) => {
+    const kind = effectiveClass(profile, key);
+    return kind === 'monitor' ? profile.monitored.includes(key)
+      : kind !== undefined && profile.targets[key] !== undefined;
+  };
   const nutrient = (key: NutrientKey): string => {
     const registry = NUTRIENT_REGISTRY.find((entry) => entry.key === key)!;
-    const value = totals[key]; const goal = profile.targets[key]; const kind = nutrientClass[key];
+    const value = totals[key]; const goal = profile.targets[key]; const kind = effectiveClass(profile, key);
     const expanded = state.expandedNutrient === key;
     const caret = `<span class="nutrient-caret" aria-hidden="true">${expanded ? '▴' : '▾'}</span>`;
     let row: string;
@@ -671,7 +675,7 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
     return `<option value="${key}" ${key === trendKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
   }).join('');
   const dayButtons = dates.map((date) => `<button type="button" class="button secondary history-day" data-action="history-day" data-date="${date}">${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00'))}</button>`).join('');
-  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = nutrientClass[key]; const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select><svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendEntry.label} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/>${goalLine}</svg><div class="history-days">${dayButtons}</div>` : ''}</section>`;
+  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = effectiveClass(profile, key); const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select><svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendEntry.label} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/>${goalLine}</svg><div class="history-days">${dayButtons}</div>` : ''}</section>`;
 }
 
 function renderSettings(lastSync: string | null, stale: boolean): string {
@@ -1164,16 +1168,28 @@ async function reload(): Promise<void> {
   render();
 }
 
+const GOAL_MODES = ['off', 'target', 'limit', 'monitor'] as const;
+type GoalMode = typeof GOAL_MODES[number];
+const GOAL_MODE_LABELS: Record<GoalMode, string> = { off: 'Off', target: 'Target', limit: 'Limit', monitor: 'Monitor' };
+
+function goalMode(profile: Profile | undefined, key: NutrientKey): GoalMode {
+  const kind = effectiveClass(profile, key);
+  if (kind === 'monitor') return profile?.monitored.includes(key) ? 'monitor' : 'off';
+  if (kind !== undefined && profile?.targets[key] !== undefined) return kind;
+  return 'off';
+}
+
 function showGoalsDialog(profile?: Profile): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   const row = (key: NutrientKey): string => {
     const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
-    const kind = nutrientClass[key]!;
-    if (kind === 'monitor') return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>Monitor · ${entry.unit}</small></span><input type="checkbox" name="monitor-${key}" ${profile?.monitored.includes(key) ? 'checked' : ''} /></label>`;
-    return `<label class="nutrition-row"><span><strong>${entry.label}</strong><small>${kind === 'target' ? 'Target' : 'Limit'} · ${entry.unit}</small></span><input class="text-field" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Not tracked" /></label>`;
+    const mode = goalMode(profile, key);
+    const needsValue = mode === 'target' || mode === 'limit';
+    const fallback = nutrientClass[key] ? ` · default ${nutrientClass[key] === 'target' ? 'Target' : nutrientClass[key] === 'limit' ? 'Limit' : 'Monitor'}` : '';
+    return `<div class="nutrition-row nutrient-mode-row"><span><strong>${entry.label}</strong><small>${entry.unit}${fallback}</small></span><select class="text-field nutrient-mode-select" name="mode-${key}" aria-label="${escapeHtml(entry.label)} tracking mode">${GOAL_MODES.map((option) => `<option value="${option}" ${option === mode ? 'selected' : ''}>${GOAL_MODE_LABELS[option]}</option>`).join('')}</select><input class="text-field nutrient-mode-value" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Goal" aria-label="${escapeHtml(entry.label)} goal" ${needsValue ? '' : 'disabled'} /></div>`;
   };
-  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Goals and monitoring' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Blank targets stay hidden from Nutrition. Monitor nutrients are awareness-only.</p>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
+  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Tracking goals' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Pick how each nutrient is tracked. Target and Limit need a daily goal; Monitor shows amounts only; Off hides the nutrient.</p><button type="button" class="text-button" data-action="fill-dv">Fill goals from FDA daily values</button>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
   openDialog(dialog);
 }
 
@@ -2095,6 +2111,13 @@ document.addEventListener('click', async (event) => {
       localStorage.removeItem('currentProfileId'); state.profile = undefined; await reload(); scheduleSync(); return;
     } else if (action === 'edit-goals') {
       if (state.profile) showGoalsDialog(state.profile); return;
+    } else if (action === 'fill-dv') {
+      document.querySelectorAll<HTMLInputElement>('#goals-form input[name^="target-"]').forEach((input) => {
+        const key = input.name.slice('target-'.length) as NutrientKey;
+        const dailyValue = NUTRIENT_REGISTRY.find((entry) => entry.key === key)?.dailyValue;
+        if (dailyValue !== undefined) input.value = String(dailyValue);
+      });
+      return;
     } else if (action === 'settings') state.tab = 'settings';
     else if (action === 'add') {
       pendingItemDraft = undefined;
@@ -2567,16 +2590,26 @@ document.addEventListener('submit', async (event) => {
       const name = String(new FormData(form).get('profile-name') ?? '').trim();
       if (!name || name.length > 60 || state.profiles.some((profile) => profile.id !== existing?.id && profile.name.localeCompare(name, undefined, { sensitivity: 'accent' }) === 0)) throw new Error('Enter a unique profile name of 1–60 characters.');
       const targets: Profile['targets'] = {}; const monitored: NutrientKey[] = [];
+      const tracking: NonNullable<Profile['tracking']> = {};
       for (const entry of NUTRIENT_REGISTRY) {
-        const kind = nutrientClass[entry.key]; if (!kind) continue;
-        if (kind === 'monitor') { if ((form.elements.namedItem(`monitor-${entry.key}`) as HTMLInputElement | null)?.checked) monitored.push(entry.key); continue; }
+        const mode = ((form.elements.namedItem(`mode-${entry.key}`) as HTMLSelectElement | null)?.value ?? 'off') as GoalMode;
+        const fallback = nutrientClass[entry.key];
+        if (mode === 'monitor') {
+          monitored.push(entry.key);
+          if (fallback !== 'monitor') tracking[entry.key] = 'monitor';
+          continue;
+        }
+        if (mode !== 'target' && mode !== 'limit') continue;
         const raw = (form.elements.namedItem(`target-${entry.key}`) as HTMLInputElement | null)?.value.trim() ?? '';
-        if (!raw) continue; const value = Number(raw);
+        if (!raw) throw new Error(`${entry.label} needs a goal value, or choose Off.`);
+        const value = Number(raw);
         if (!Number.isFinite(value) || value < 0 || value > 1_000_000) throw new Error(`${entry.label} must be between 0 and 1,000,000.`);
         targets[entry.key] = value;
+        if (fallback !== mode) tracking[entry.key] = mode;
       }
       const now = new Date().toISOString();
-      const profile: Profile = existing ? { ...existing, name, targets, monitored, updatedAt: now } : { id: crypto.randomUUID(), name, targets, monitored, createdAt: now, updatedAt: now };
+      const goalOverrides = Object.keys(tracking).length ? tracking : undefined;
+      const profile: Profile = existing ? { ...existing, name, targets, monitored, tracking: goalOverrides, updatedAt: now } : { id: crypto.randomUUID(), name, targets, monitored, tracking: goalOverrides, createdAt: now, updatedAt: now };
       await repository.saveProfile(profile); localStorage.setItem('currentProfileId', profile.id); state.profile = profile;
       state.notice = 'Profile saved.';
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close(); await reload(); scheduleSync();
@@ -2763,6 +2796,11 @@ document.addEventListener('change', async (event) => {
   persistActiveFormDraft();
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  if (target instanceof HTMLSelectElement && target.name?.startsWith('mode-')) {
+    const input = target.closest('.nutrition-mode-row')?.querySelector<HTMLInputElement>('input[name^="target-"]');
+    if (input) input.disabled = target.value !== 'target' && target.value !== 'limit';
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.id === 'history-range') {
     if (target.value === '7' || target.value === '30') {
       state.historyDays = Number(target.value) as 7 | 30;
