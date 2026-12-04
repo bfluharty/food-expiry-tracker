@@ -17,6 +17,7 @@ import {
   NUTRIENT_REGISTRY,
   formatNutrientValue,
   pantryTotals,
+  servingAmountLabel,
   dayTotals,
   logTotals,
   scaleEntryTotals,
@@ -1301,8 +1302,12 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: numb
   if (!dialog) return;
   const name = entry?.foodName ?? food?.name ?? '';
   const isRecipeEntry = Boolean(entry?.recipeId);
-  const servingText = food?.nutrition.serving.text
-    ?? (food ? `${food.nutrition.serving.amount} ${food.nutrition.serving.unit}` : '');
+  const catalogFood = food ?? (entry?.foodId ? state.foods.find((candidate) => candidate.id === entry.foodId) : undefined);
+  const nutrition = catalogFood?.nutrition;
+  const amountLabel = nutrition ? servingAmountLabel(nutrition.serving) : undefined;
+  const baseServingText = nutrition?.serving.text
+    ?? (nutrition ? `${nutrition.serving.amount} ${nutrition.serving.unit}` : '');
+  const servingText = nutrition?.serving.text && amountLabel ? `${baseServingText} (${amountLabel})` : baseServingText;
   const viewLink = isRecipeEntry
     ? `<button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(entry!.recipeId!)}">View recipe</button>`
     : `<button type="button" class="text-button view-nutrition-link" data-action="view-log-nutrition" data-id="${escapeHtml(entry?.foodId ?? food?.id ?? '')}">View nutrition</button>`;

@@ -62,9 +62,14 @@ export function nutritionDetailHtml(item: FoodItem | CatalogFood, closeAction = 
         return result;
       }, {})
       : null;
+  const amountWord = nutrition.serving.unit === 'g'
+    ? `${nutrition.serving.amount} grams`
+    : nutrition.serving.unit === 'ml'
+      ? `${nutrition.serving.amount} ml`
+      : undefined;
   const servingText = nutrition.serving.text
     ? escapeNutrition(nutrition.serving.text)
-    : `${nutrition.serving.amount} ${nutrition.serving.unit}`;
+    : (amountWord ?? `${nutrition.serving.amount} ${nutrition.serving.unit}`);
   const rows = NUTRIENT_REGISTRY
     .filter((entry) => nutrition.perServing[entry.key] !== undefined)
     .map((entry) => {
@@ -81,7 +86,7 @@ export function nutritionDetailHtml(item: FoodItem | CatalogFood, closeAction = 
   return `
     <section class="nutrition-detail">
       <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><button type="button" class="close-button nutrition-detail-close" data-action="${escapeNutrition(closeAction)}" aria-label="Close">×</button></div>
-      <p class="serving-summary">Serving: ${servingText}${nutrition.servingsPerContainer ? ` · ${formatNutrientValue('protein', nutrition.servingsPerContainer)} servings/container${nutrition.servingsBasis === 'computed' ? ' (estimated)' : ''}` : ''}</p>
+      <p class="serving-summary">Serving: ${servingText}${nutrition.serving.text && amountWord ? ` · ${amountWord}` : ''}</p>
       ${rows.length ? `<div class="nutrition-label-table">${rows.join('')}</div>` : '<p class="empty-note">No nutrient values are available.</p>'}
       ${item.nutrition ? `<div class="nutrition-source">${nutrition.source === 'manual' ? 'Source: manual correction' : sourceText}</div>` : ''}
     </section>`;

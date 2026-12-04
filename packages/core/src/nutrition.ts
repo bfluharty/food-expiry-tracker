@@ -46,6 +46,11 @@ export function coverage(items: FoodItem[]): { covered: number; eligible: number
   return { covered: result.covered, eligible: result.eligible };
 }
 
+export function servingAmountLabel(serving: NutritionData['serving']): string | undefined {
+  if (serving.unit === 'other') return undefined;
+  return `${serving.amount} ${serving.unit}`;
+}
+
 export function formatNutrientValue(key: NutrientKey, value: number): string {
   if (key === 'calories') return String(Math.round(value));
   if (Math.abs(value) < 1) return value.toFixed(2);
