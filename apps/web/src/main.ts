@@ -2780,21 +2780,6 @@ document.addEventListener('change', async (event) => {
     }
     return;
   }
-  if (target instanceof HTMLInputElement && target.id === 'log-food-search') {
-    refreshLogFoods(target.value, false);
-    return;
-  }
-  if (target instanceof HTMLInputElement && target.id === 'log-recipe-search') {
-    const body = document.querySelector('#log-dialog-body');
-    if (body) body.innerHTML = renderLogRecipesBody(target.value);
-    else showLogDialog(target.value);
-    return;
-  }
-  if (target instanceof HTMLInputElement && target.id === 'recipe-ingredient-search') {
-    const results = document.querySelector('#recipe-ingredient-results');
-    if (results) results.innerHTML = renderIngredientPickerResults(target.value);
-    return;
-  }
   if (target instanceof HTMLInputElement && target.id === 'nutrition-date') {
     if (isValidIsoDate(target.value) && target.value <= today()) { state.nutritionDate = target.value; render(); }
     return;
