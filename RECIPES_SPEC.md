@@ -47,7 +47,7 @@ Recipes never touch the pantry or its quantities.
 interface Recipe {
   id: string;                       // UUID
   name: string;                     // 1-80 chars, unique case-insensitively among non-deleted recipes
-  servings: number;                 // what the recipe makes: > 0, <= 100, at most 2 decimals
+  servings: number;                 // what the recipe makes: > 0, <= 100, at most 5 decimals
   ingredients: RecipeIngredient[];  // 1 to 30 entries, no repeated foodId
   createdAt: string;                // ISO
   updatedAt: string;                // ISO, last-write-wins
@@ -56,7 +56,7 @@ interface Recipe {
 
 interface RecipeIngredient {
   foodId: string;                   // catalog food id
-  servings: number;                 // > 0, <= 1000, at most 3 decimals
+  servings: number;                 // > 0, <= 1000, at most 5 decimals
 }
 ```
 

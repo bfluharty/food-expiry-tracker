@@ -90,11 +90,11 @@ export function nutritionDetailHtml(item: FoodItem | CatalogFood, closeAction = 
 function servingFieldsHtml(nutrition?: NutritionData): string {
   return `
       <div class="form-pair">
-        <div><label class="field-label" for="nutrition-serving-amount">Serving amount</label><input id="nutrition-serving-amount" class="text-field" type="number" min="0.01" step="0.01" value="${nutrition?.serving.amount ?? ''}" /></div>
+        <div><label class="field-label" for="nutrition-serving-amount">Serving amount</label><input id="nutrition-serving-amount" class="text-field" type="number" min="0.01" step="0.00001" value="${nutrition?.serving.amount ?? ''}" /></div>
         <div><label class="field-label" for="nutrition-serving-unit">Serving unit</label><select id="nutrition-serving-unit" class="text-field"><option value="g" ${nutrition?.serving.unit === 'g' ? 'selected' : ''}>grams</option><option value="ml" ${nutrition?.serving.unit === 'ml' ? 'selected' : ''}>milliliters</option><option value="other" ${nutrition?.serving.unit === 'other' ? 'selected' : ''}>other</option></select></div>
       </div>
       <label class="field-label" for="nutrition-serving-text">Serving description</label><input id="nutrition-serving-text" class="text-field" value="${escapeNutrition(nutrition?.serving.text ?? '')}" placeholder="e.g. 1 pouch (30 g)" />
-      <label class="field-label" for="nutrition-servings">Servings per container</label><input id="nutrition-servings" class="text-field" type="number" min="0.1" step="0.1" value="${nutrition?.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" />`;
+      <label class="field-label" for="nutrition-servings">Servings per container</label><input id="nutrition-servings" class="text-field" type="number" min="0.1" step="0.00001" value="${nutrition?.servingsPerContainer ?? ''}" placeholder="How many servings are in this?" />`;
 }
 
 function nutrientFieldsHtml(nutrition?: NutritionData): string {

@@ -126,7 +126,7 @@ describe('recipes core', () => {
 });
 
 describe('recipe and log entry sync validation', () => {
-  it('accepts valid recipes including 2-decimal yield and 3-decimal ingredient servings', () => {
+  it('accepts valid recipes including decimal yield and ingredient servings', () => {
     const err = nutritionSyncRequestError({
       cursors: {},
       pullLogsFor: [],
@@ -158,7 +158,7 @@ describe('recipe and log entry sync validation', () => {
     expect(check({ ...baseRecipe, name: 'x'.repeat(81) })).toMatch(/name/i);
     expect(check({ ...baseRecipe, servings: 0 })).toMatch(/servings/i);
     expect(check({ ...baseRecipe, servings: 100.01 })).toMatch(/servings/i);
-    expect(check({ ...baseRecipe, servings: 1.123 })).toMatch(/servings/i);
+    expect(check({ ...baseRecipe, servings: 1.123456 })).toMatch(/servings/i);
     expect(check({ ...baseRecipe, ingredients: [] })).toMatch(/ingredients/i);
     expect(check({
       ...baseRecipe,
@@ -166,7 +166,7 @@ describe('recipe and log entry sync validation', () => {
     })).toMatch(/repeated/i);
     expect(check({
       ...baseRecipe,
-      ingredients: [{ foodId: foodId1, servings: 0.1234 }]
+      ingredients: [{ foodId: foodId1, servings: 0.123456 }]
     })).toMatch(/servings/i);
   });
 

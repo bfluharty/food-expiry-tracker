@@ -762,7 +762,7 @@ function showItemDialog(id?: string): void {
       ${item ? '' : `<label class="add-to-pantry"><input id="add-to-pantry" type="checkbox" ${pantryFieldsVisible ? 'checked' : ''} ${isMedicine ? 'disabled' : ''} /><span>Add to pantry?</span></label>`}
       <fieldset id="pantry-fields" class="pantry-fields" ${pantryFieldsVisible ? '' : 'hidden disabled'}>
         <div class="expiration-field"><label class="field-label" for="item-expiration">Expiration date</label><input id="item-expiration" class="text-field" type="date" name="expirationDate" required value="${escapeHtml(item?.expirationDate ?? draft?.expirationDate ?? '')}" /></div>
-        <div class="form-pair pantry-quantity-servings ${isMedicine ? 'single-column' : ''}"><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div><div id="nutrition-servings-field" ${isMedicine ? 'hidden' : ''}><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.1" ${isMedicine ? 'disabled' : ''} value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Add nutrition first" /></div></div>
+        <div class="form-pair pantry-quantity-servings ${isMedicine ? 'single-column' : ''}"><div><label class="field-label" for="item-quantity">Quantity</label><input id="item-quantity" class="text-field" type="number" name="quantity" min="1" step="1" required value="${item?.quantity ?? draft?.quantity ?? 1}" /></div><div id="nutrition-servings-field" ${isMedicine ? 'hidden' : ''}><label class="field-label" for="item-servings">Servings per container ${scannedServingsBasis === 'computed' ? '<span class="muted">(estimated)</span>' : ''}</label><input id="item-servings" class="text-field" type="number" name="servingsPerContainer" min="0.1" step="0.00001" ${isMedicine ? 'disabled' : ''} value="${draft?.servingsPerContainer || scannedNutrition?.servingsPerContainer || ''}" placeholder="Add nutrition first" /></div></div>
         <div class="alert-window-field"><label class="field-label" for="item-notify">Alert window <span class="muted">(optional override)</span></label><div class="inline-field"><input id="item-notify" class="text-field" name="notifyWindow" type="number" min="1" step="1" value="${item?.notifyWindow ?? draft?.notifyWindow ?? ''}" placeholder="${alertWindow()}" /><span>days before expiration</span></div></div>
       </fieldset>
       ${item?.category === 'Medicine' ? '' : '<button type="button" id="nutrition-edit-button" class="button secondary nutrition-edit-button" data-action="edit-nutrition">Add or edit nutrition</button>'}
@@ -1306,7 +1306,7 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: numb
   const viewLink = isRecipeEntry
     ? `<button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(entry!.recipeId!)}">View recipe</button>`
     : `<button type="button" class="text-button view-nutrition-link" data-action="view-log-nutrition" data-id="${escapeHtml(entry?.foodId ?? food?.id ?? '')}">View nutrition</button>`;
-  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/>${viewLink}<input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><input type="hidden" id="log-recipe-id" value="${entry?.recipeId ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
+  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/>${viewLink}<input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><input type="hidden" id="log-recipe-id" value="${entry?.recipeId ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
   openDialog(dialog);
 }
 
@@ -1323,7 +1323,7 @@ function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date
       <div class="dialog-heading"><div><p class="eyebrow">LOG RECIPE</p><h2>${escapeHtml(recipe.name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>
       <p class="settings-copy">Makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}</p>
       <label class="field-label" for="log-servings">Servings</label>
-      <input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${servings}" required />
+      <input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${servings}" required />
       <div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div>
       <label class="field-label" for="log-date">Date</label>
       <input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" />
@@ -1495,7 +1495,7 @@ function showRecipeEditor(): void {
       <label class="field-label" for="recipe-name">Recipe name</label>
       <input id="recipe-name" class="text-field" maxlength="80" value="${escapeHtml(recipeEditorState.name)}" placeholder="e.g. Overnight oats" required />
       <label class="field-label" for="recipe-servings">Makes (servings)</label>
-      <input id="recipe-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${escapeHtml(recipeEditorState.servings)}" required />
+      <input id="recipe-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${escapeHtml(recipeEditorState.servings)}" required />
       <div class="recipe-ingredients-header">
         <h3>Ingredients</h3>
         <button type="button" class="button secondary" data-action="recipe-add-ingredient">+ Add ingredient</button>
@@ -2003,7 +2003,7 @@ document.addEventListener('click', async (event) => {
       if (!state.profile) throw new Error('Choose a profile before copying a food log entry.');
       setBusy('Saving…');
       if (!Number.isFinite(entry.servings) || entry.servings <= 0 || entry.servings > 100
-        || Number(entry.servings.toFixed(2)) !== entry.servings) {
+        || Number(entry.servings.toFixed(5)) !== entry.servings) {
         throw new Error('This entry has an invalid number of servings and cannot be copied.');
       }
       const todaysEntries = await repository.listLogEntries(state.profile.id, today());
@@ -2433,8 +2433,8 @@ document.addEventListener('submit', async (event) => {
       setBusy('Saving…');
       const form = event.target;
       const servings = Number((form.querySelector('#log-servings') as HTMLInputElement)?.value);
-      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(2)) !== servings) {
-        throw new Error('Servings must be between 0.01 and 100 with at most two decimals.');
+      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(5)) !== servings) {
+        throw new Error('Servings must be between 0.01 and 100 with at most five decimals.');
       }
       let savedMessage = 'Entry saved.';
       if (event.target.id === 'edit-log-form') {
@@ -2511,15 +2511,15 @@ document.addEventListener('submit', async (event) => {
         throw new Error('A recipe with that name already exists.');
       }
       const servings = Number((form.querySelector('#recipe-servings') as HTMLInputElement)?.value);
-      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(2)) !== servings) {
-        throw new Error('Recipe servings must be between 0.01 and 100 with at most two decimals.');
+      if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(5)) !== servings) {
+        throw new Error('Recipe servings must be between 0.01 and 100 with at most five decimals.');
       }
       if (recipeEditorState.ingredients.length < 1 || recipeEditorState.ingredients.length > 30) {
         throw new Error('A recipe must have between 1 and 30 ingredients.');
       }
       const ingredients: RecipeIngredient[] = recipeEditorState.ingredients.map((ing) => {
-        if (!Number.isFinite(ing.servings) || ing.servings <= 0 || ing.servings > 1000 || Number(ing.servings.toFixed(3)) !== ing.servings) {
-          throw new Error('Ingredient servings must be between 0.001 and 1000 with at most three decimals.');
+        if (!Number.isFinite(ing.servings) || ing.servings <= 0 || ing.servings > 1000 || Number(ing.servings.toFixed(5)) !== ing.servings) {
+          throw new Error('Ingredient servings must be between 0.001 and 1000 with at most five decimals.');
         }
         return { foodId: ing.foodId, servings: ing.servings };
       });

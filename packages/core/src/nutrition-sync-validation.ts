@@ -48,7 +48,7 @@ function logError(value: unknown): string | undefined {
   if (hasRecipeId && !validId(log.recipeId)) return 'must have UUID ids';
   if (typeof log.foodName !== 'string' || !log.foodName.trim() || log.foodName.length > 120) return 'has invalid food name';
   if (typeof log.date !== 'string' || !isValidIsoDate(log.date) || log.date > todayInTimezone()) return 'has invalid date';
-  if (typeof log.servings !== 'number' || !Number.isFinite(log.servings) || log.servings <= 0 || log.servings > 100 || Number(log.servings.toFixed(2)) !== log.servings) return 'has invalid servings';
+  if (typeof log.servings !== 'number' || !Number.isFinite(log.servings) || log.servings <= 0 || log.servings > 100 || Number(log.servings.toFixed(5)) !== log.servings) return 'has invalid servings';
   if (!validNumbers(log.totals) || !timestamp(log.loggedAt) || !timestamp(log.updatedAt) || (log.deletedAt && !timestamp(log.deletedAt))) return 'has invalid totals or timestamps';
   if (log.partial !== undefined) {
     if (!Array.isArray(log.partial) || log.partial.some((key) => !NUTRIENT_KEYS.includes(key as (typeof NUTRIENT_KEYS)[number]))) return 'has invalid partial keys';
@@ -59,14 +59,14 @@ function recipeError(value: unknown): string | undefined {
   const recipe = value as Recipe;
   if (!value || typeof value !== 'object' || !validId(recipe.id)) return 'must have a UUID id';
   if (typeof recipe.name !== 'string' || !recipe.name.trim() || recipe.name.length > 80) return 'must have a 1–80 character name';
-  if (typeof recipe.servings !== 'number' || !Number.isFinite(recipe.servings) || recipe.servings <= 0 || recipe.servings > 100 || Number(recipe.servings.toFixed(2)) !== recipe.servings) return 'has invalid servings';
+  if (typeof recipe.servings !== 'number' || !Number.isFinite(recipe.servings) || recipe.servings <= 0 || recipe.servings > 100 || Number(recipe.servings.toFixed(5)) !== recipe.servings) return 'has invalid servings';
   if (!Array.isArray(recipe.ingredients) || recipe.ingredients.length < 1 || recipe.ingredients.length > 30) return 'must have 1–30 ingredients';
   const foodIds = new Set<string>();
   for (const ingredient of recipe.ingredients) {
     if (!ingredient || typeof ingredient !== 'object' || !validId(ingredient.foodId)) return 'has ingredient with invalid foodId';
     if (foodIds.has(ingredient.foodId)) return 'has repeated ingredient foodId';
     foodIds.add(ingredient.foodId);
-    if (typeof ingredient.servings !== 'number' || !Number.isFinite(ingredient.servings) || ingredient.servings <= 0 || ingredient.servings > 1000 || Number(ingredient.servings.toFixed(3)) !== ingredient.servings) return 'has ingredient with invalid servings';
+    if (typeof ingredient.servings !== 'number' || !Number.isFinite(ingredient.servings) || ingredient.servings <= 0 || ingredient.servings > 1000 || Number(ingredient.servings.toFixed(5)) !== ingredient.servings) return 'has ingredient with invalid servings';
   }
   if (!timestamp(recipe.createdAt) || !timestamp(recipe.updatedAt) || (recipe.deletedAt && !timestamp(recipe.deletedAt))) return 'has invalid timestamps';
   return sizeOk(recipe) ? undefined : 'exceeds 4 KB';

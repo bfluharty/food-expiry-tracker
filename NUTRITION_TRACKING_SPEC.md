@@ -158,7 +158,7 @@ interface LogEntry {
   date: string;                       // YYYY-MM-DD, America/New_York, not in the future
   foodId: string;
   foodName: string;                   // snapshot
-  servings: number;                   // > 0, <= 100, at most 2 decimals
+  servings: number;                   // > 0, <= 100, at most 5 decimals
   totals: Partial<Record<NutrientKey, number>>;  // snapshot: perServing x servings, registry keys only
   loggedAt: string;                   // ISO
   updatedAt: string;
