@@ -193,6 +193,7 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .dialog-busy .busy-spinner { width: 30px; height: 30px; }
 @keyframes busy-spin { to { transform: rotate(360deg); } }
 .app-notice { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; right: auto; bottom: auto; transform: translateX(-50%); width: min(540px, calc(100vw - 24px)); margin: 0; z-index: 80; box-shadow: 0 12px 34px #183c3140; }
+dialog.notice-open { transform: translateY(var(--notice-shift, 0px)); max-height: min(calc(92vh - var(--notice-shift, 0px)), calc(780px - var(--notice-shift, 0px))); transition: transform .18s ease, max-height .18s ease; }
 dialog { padding: 0; border: 1px solid #e8eae4; border-radius: 15px; width: min(520px, calc(100vw - 28px)); max-height: min(92vh, 780px); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 24px 80px #183c3133; color: #293e34; }
 dialog::backdrop { background: #183c3155; backdrop-filter: blur(2px); }
 html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscroll-behavior: none; }

@@ -170,6 +170,7 @@ function openDialog(dialog: HTMLDialogElement): void {
   if (!dialog.open) dialog.showModal();
   resetScroll();
   requestAnimationFrame(resetScroll);
+  syncNoticeDialogShift();
 }
 
 let scannedBarcode: string | undefined;
@@ -1561,6 +1562,15 @@ function popoverIsOpen(element: HTMLElement): boolean {
   }
 }
 
+function syncNoticeDialogShift(): void {
+  const notice = document.getElementById('app-notice');
+  const shift = notice ? notice.offsetHeight + 26 : 0;
+  document.documentElement.style.setProperty('--notice-shift', `${shift}px`);
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) {
+    dialog.classList.toggle('notice-open', Boolean(notice));
+  }
+}
+
 function hideAppNotice(): void {
   const el = document.getElementById('app-notice');
   if (el) {
@@ -1572,6 +1582,7 @@ function hideAppNotice(): void {
   noticeTimerKey = '';
   window.clearTimeout(noticeTimer);
   noticeTimer = undefined;
+  syncNoticeDialogShift();
 }
 
 function syncAppNotice(): void {
@@ -1610,6 +1621,7 @@ function syncAppNotice(): void {
       }, 5000);
     }
   }
+  syncNoticeDialogShift();
 }
 
 function setBusy(message?: string): void {
