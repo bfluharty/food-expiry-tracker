@@ -9,6 +9,7 @@
     "build:web": "npm run build --workspace @food-expiry/web",
     "dev": "npm run dev --workspace @food-expiry/web",
     "deploy": "sam deploy",
+    "bd": "rm -rf .aws-sam && sam build && sam deploy",
     "test": "vitest run",
     "test:watch": "vitest"
   },
