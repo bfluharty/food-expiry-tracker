@@ -1185,9 +1185,8 @@ function showGoalsDialog(profile?: Profile): void {
   const row = (key: NutrientKey): string => {
     const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
     const mode = goalMode(profile, key);
-    const needsValue = mode === 'target' || mode === 'limit';
     const fallback = nutrientClass[key] ? ` · default ${nutrientClass[key] === 'target' ? 'Target' : nutrientClass[key] === 'limit' ? 'Limit' : 'Monitor'}` : '';
-    return `<div class="nutrition-row nutrient-mode-row"><span><strong>${entry.label}</strong><small>${entry.unit}${fallback}</small></span><select class="text-field nutrient-mode-select" name="mode-${key}" aria-label="${escapeHtml(entry.label)} tracking mode">${GOAL_MODES.map((option) => `<option value="${option}" ${option === mode ? 'selected' : ''}>${GOAL_MODE_LABELS[option]}</option>`).join('')}</select><input class="text-field nutrient-mode-value" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Goal" aria-label="${escapeHtml(entry.label)} goal" ${needsValue ? '' : 'disabled'} /></div>`;
+    return `<div class="nutrition-row nutrient-mode-row"><span><strong>${entry.label}</strong><small>${entry.unit}${fallback}</small></span><select class="text-field nutrient-mode-select" name="mode-${key}" aria-label="${escapeHtml(entry.label)} tracking mode">${GOAL_MODES.map((option) => `<option value="${option}" ${option === mode ? 'selected' : ''}>${GOAL_MODE_LABELS[option]}</option>`).join('')}</select><input class="text-field nutrient-mode-value" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Goal" aria-label="${escapeHtml(entry.label)} goal" /></div>`;
   };
   dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Tracking goals' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Pick how each nutrient is tracked. Target and Limit need a daily goal; Monitor shows amounts only; Off hides the nutrient.</p><button type="button" class="text-button" data-action="fill-dv">Fill goals from FDA daily values</button>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
   openDialog(dialog);
@@ -2112,10 +2111,18 @@ document.addEventListener('click', async (event) => {
     } else if (action === 'edit-goals') {
       if (state.profile) showGoalsDialog(state.profile); return;
     } else if (action === 'fill-dv') {
-      document.querySelectorAll<HTMLInputElement>('#goals-form input[name^="target-"]').forEach((input) => {
+      document.querySelectorAll<HTMLElement>('#goals-form .nutrition-mode-row').forEach((row) => {
+        const select = row.querySelector<HTMLSelectElement>('select[name^="mode-"]');
+        const input = row.querySelector<HTMLInputElement>('input[name^="target-"]');
+        if (!select || !input || select.value === 'monitor') return;
         const key = input.name.slice('target-'.length) as NutrientKey;
         const dailyValue = NUTRIENT_REGISTRY.find((entry) => entry.key === key)?.dailyValue;
-        if (dailyValue !== undefined) input.value = String(dailyValue);
+        if (dailyValue === undefined) return;
+        input.value = String(dailyValue);
+        if (select.value === 'off') {
+          const fallback = nutrientClass[key];
+          select.value = fallback === 'target' || fallback === 'limit' ? fallback : 'target';
+        }
       });
       return;
     } else if (action === 'settings') state.tab = 'settings';
@@ -2796,11 +2803,6 @@ document.addEventListener('change', async (event) => {
   persistActiveFormDraft();
   const target = event.target;
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
-  if (target instanceof HTMLSelectElement && target.name?.startsWith('mode-')) {
-    const input = target.closest('.nutrition-mode-row')?.querySelector<HTMLInputElement>('input[name^="target-"]');
-    if (input) input.disabled = target.value !== 'target' && target.value !== 'limit';
-    return;
-  }
   if (target instanceof HTMLSelectElement && target.id === 'history-range') {
     if (target.value === '7' || target.value === '30') {
       state.historyDays = Number(target.value) as 7 | 30;
@@ -2891,6 +2893,19 @@ document.addEventListener('input', (event) => {
   if (target instanceof HTMLInputElement && target.id === 'log-recipe-search') {
     const body = document.querySelector('#log-dialog-body');
     if (body) body.innerHTML = renderLogRecipesBody(target.value);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.name?.startsWith('target-') && target.closest('#goals-form')) {
+    const select = target.closest('.nutrition-mode-row')?.querySelector<HTMLSelectElement>('select[name^="mode-"]');
+    if (select) {
+      const key = target.name.slice('target-'.length) as NutrientKey;
+      if (target.value.trim() === '') {
+        if (select.value === 'target' || select.value === 'limit') select.value = 'off';
+      } else if (select.value === 'off' || select.value === 'monitor') {
+        const fallback = nutrientClass[key];
+        select.value = fallback === 'target' || fallback === 'limit' ? fallback : 'target';
+      }
+    }
     return;
   }
   if (target instanceof HTMLInputElement && target.id === 'recipe-ingredient-search') {
