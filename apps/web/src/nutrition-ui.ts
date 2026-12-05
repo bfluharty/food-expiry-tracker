@@ -80,9 +80,14 @@ export function nutritionDetailHtml(item: FoodItem | CatalogFood, closeAction = 
         : '';
       return `<div class="label-row"><span>${escapeNutrition(entry.label)}</span><strong>${formatNutrientValue(entry.key, perServing)} ${entry.unit}${dv ? ` <small>${dv}</small>` : ''}</strong><em>${whole === undefined ? '—' : `${formatNutrientValue(entry.key, whole)} ${entry.unit} total`}</em></div>`;
     });
+  const usdaDetail = nutrition.source === 'usda' && nutrition.sourceId
+    ? ` <a href="https://fdc.nal.usda.gov/food-details/${encodeURIComponent(nutrition.sourceId)}/nutrients" target="_blank" rel="noopener noreferrer">USDA record ↗</a>`
+    : '';
   const sourceText = nutrition.source === 'off'
     ? '<a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Data from Open Food Facts (ODbL)</a>'
-    : '<a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">Data from USDA FoodData Central (CC0)</a>';
+    : nutrition.source === 'usda'
+      ? `<a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">Data from USDA FoodData Central${nutrition.dataType ? ` (${escapeNutrition(nutrition.dataType)})` : ''} (CC0)</a>${usdaDetail}`
+      : '';
   return `
     <section class="nutrition-detail">
       <div class="nutrition-label-heading"><div><p class="eyebrow">NUTRITION</p><h2>${escapeNutrition(item.name)}</h2></div><button type="button" class="close-button nutrition-detail-close" data-action="${escapeNutrition(closeAction)}" aria-label="Close">×</button></div>
@@ -137,6 +142,7 @@ export function foodEditorHtml(food: CatalogFood): string {
       <select id="food-category" class="text-field">${categories.map((category) => `<option value="${category}" ${food.category === category ? 'selected' : ''}>${category}</option>`).join('')}</select>
       ${servingFieldsHtml(nutrition)}
       ${nutrientFieldsHtml(nutrition)}
+      <button type="button" class="button secondary" data-action="search-usda">Search USDA</button>
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-food-editor">Cancel</button><button type="submit" class="button primary">Save food</button></div>
     </form>`;
 }

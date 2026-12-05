@@ -1,0 +1,366 @@
+{
+ "fdcId": 2346403,
+ "description": "Potatoes, gold, without skin, raw",
+ "dataType": "Foundation",
+ "foodCategory": "Vegetables and Vegetable Products",
+ "foodNutrients": [
+  {
+   "nutrient": {
+    "id": 2045,
+    "number": "951",
+    "name": "Proximates",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1051,
+    "number": "255",
+    "name": "Water",
+    "unitName": "g"
+   },
+   "amount": 81.07
+  },
+  {
+   "nutrient": {
+    "id": 2047,
+    "number": "957",
+    "name": "Energy (Atwater General Factors)",
+    "unitName": "kcal"
+   },
+   "amount": 73.4738
+  },
+  {
+   "nutrient": {
+    "id": 2048,
+    "number": "958",
+    "name": "Energy (Atwater Specific Factors)",
+    "unitName": "kcal"
+   },
+   "amount": 71.575228
+  },
+  {
+   "nutrient": {
+    "id": 1002,
+    "number": "202",
+    "name": "Nitrogen",
+    "unitName": "g"
+   },
+   "amount": 0.29
+  },
+  {
+   "nutrient": {
+    "id": 1003,
+    "number": "203",
+    "name": "Protein",
+    "unitName": "g"
+   },
+   "amount": 1.8125
+  },
+  {
+   "nutrient": {
+    "id": 1004,
+    "number": "204",
+    "name": "Total lipid (fat)",
+    "unitName": "g"
+   },
+   "amount": 0.2638
+  },
+  {
+   "nutrient": {
+    "id": 1007,
+    "number": "207",
+    "name": "Ash",
+    "unitName": "g"
+   },
+   "amount": 0.8913
+  },
+  {
+   "nutrient": {
+    "id": 2039,
+    "number": "956",
+    "name": "Carbohydrates",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1005,
+    "number": "205",
+    "name": "Carbohydrate, by difference",
+    "unitName": "g"
+   },
+   "amount": 15.9624
+  },
+  {
+   "nutrient": {
+    "id": 2033,
+    "number": "293",
+    "name": "Total dietary fiber (AOAC 2011.25)",
+    "unitName": "g"
+   },
+   "amount": 13.83
+  },
+  {
+   "nutrient": {
+    "id": 2038,
+    "number": "293.3",
+    "name": "High Molecular Weight Dietary Fiber (HMWDF)",
+    "unitName": "g"
+   },
+   "amount": 13.25
+  },
+  {
+   "nutrient": {
+    "id": 2065,
+    "number": "293.4",
+    "name": "Low Molecular Weight Dietary Fiber (LMWDF)",
+    "unitName": "g"
+   },
+   "amount": 0.5856
+  },
+  {
+   "nutrient": {
+    "id": 1063,
+    "number": "269.3",
+    "name": "Sugars, Total",
+    "unitName": "g"
+   },
+   "amount": 0.6451
+  },
+  {
+   "nutrient": {
+    "id": 1010,
+    "number": "210",
+    "name": "Sucrose",
+    "unitName": "g"
+   },
+   "amount": 0.1263
+  },
+  {
+   "nutrient": {
+    "id": 1011,
+    "number": "211",
+    "name": "Glucose",
+    "unitName": "g"
+   },
+   "amount": 0.2113
+  },
+  {
+   "nutrient": {
+    "id": 1012,
+    "number": "212",
+    "name": "Fructose",
+    "unitName": "g"
+   },
+   "amount": 0.3075
+  },
+  {
+   "nutrient": {
+    "id": 1013,
+    "number": "213",
+    "name": "Lactose",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1014,
+    "number": "214",
+    "name": "Maltose",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 2043,
+    "number": "300",
+    "name": "Minerals",
+    "unitName": "mg"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1087,
+    "number": "301",
+    "name": "Calcium, Ca",
+    "unitName": "mg"
+   },
+   "amount": 5.943
+  },
+  {
+   "nutrient": {
+    "id": 1089,
+    "number": "303",
+    "name": "Iron, Fe",
+    "unitName": "mg"
+   },
+   "amount": 0.3728
+  },
+  {
+   "nutrient": {
+    "id": 1090,
+    "number": "304",
+    "name": "Magnesium, Mg",
+    "unitName": "mg"
+   },
+   "amount": 22.3
+  },
+  {
+   "nutrient": {
+    "id": 1091,
+    "number": "305",
+    "name": "Phosphorus, P",
+    "unitName": "mg"
+   },
+   "amount": 56.95
+  },
+  {
+   "nutrient": {
+    "id": 1092,
+    "number": "306",
+    "name": "Potassium, K",
+    "unitName": "mg"
+   },
+   "amount": 445.8
+  },
+  {
+   "nutrient": {
+    "id": 1093,
+    "number": "307",
+    "name": "Sodium, Na",
+    "unitName": "mg"
+   },
+   "amount": 2.238
+  },
+  {
+   "nutrient": {
+    "id": 1095,
+    "number": "309",
+    "name": "Zinc, Zn",
+    "unitName": "mg"
+   },
+   "amount": 0.3739
+  },
+  {
+   "nutrient": {
+    "id": 1098,
+    "number": "312",
+    "name": "Copper, Cu",
+    "unitName": "mg"
+   },
+   "amount": 0.1304
+  },
+  {
+   "nutrient": {
+    "id": 1101,
+    "number": "315",
+    "name": "Manganese, Mn",
+    "unitName": "mg"
+   },
+   "amount": 0.1598
+  },
+  {
+   "nutrient": {
+    "id": 1103,
+    "number": "317",
+    "name": "Selenium, Se",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1102,
+    "number": "316",
+    "name": "Molybdenum, Mo",
+    "unitName": "µg"
+   },
+   "amount": 7.836
+  },
+  {
+   "nutrient": {
+    "id": 2046,
+    "number": "952",
+    "name": "Vitamins and Other Components",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1162,
+    "number": "401",
+    "name": "Vitamin C, total ascorbic acid",
+    "unitName": "mg"
+   },
+   "amount": 23.3
+  },
+  {
+   "nutrient": {
+    "id": 1165,
+    "number": "404",
+    "name": "Thiamin",
+    "unitName": "mg"
+   },
+   "amount": 0.05125
+  },
+  {
+   "nutrient": {
+    "id": 1167,
+    "number": "406",
+    "name": "Niacin",
+    "unitName": "mg"
+   },
+   "amount": 1.585
+  },
+  {
+   "nutrient": {
+    "id": 1175,
+    "number": "415",
+    "name": "Vitamin B-6",
+    "unitName": "mg"
+   },
+   "amount": 0.145
+  },
+  {
+   "nutrient": {
+    "id": 1185,
+    "number": "430",
+    "name": "Vitamin K (phylloquinone)",
+    "unitName": "µg"
+   },
+   "amount": 0.8
+  },
+  {
+   "nutrient": {
+    "id": 1184,
+    "number": "429",
+    "name": "Vitamin K (Dihydrophylloquinone)",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1183,
+    "number": "428",
+    "name": "Vitamin K (Menaquinone-4)",
+    "unitName": "µg"
+   },
+   "amount": 0
+  }
+ ],
+ "foodPortions": [
+  {
+   "amount": 1,
+   "gramWeight": 110,
+   "sequenceNumber": 1,
+   "measureUnit": {
+    "name": "RACC",
+    "abbreviation": "RACC"
+   }
+  }
+ ]
+}

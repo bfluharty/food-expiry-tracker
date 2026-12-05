@@ -33,6 +33,7 @@ export interface NutritionData {
   v: 1;
   source: 'usda' | 'off' | 'manual';
   sourceId?: string;
+  dataType?: 'Foundation' | 'SR Legacy' | 'Branded';
   fetchedAt: string;
   serving: { amount: number; unit: 'g' | 'ml' | 'other'; gramWeight?: number; text?: string };
   servingsPerContainer?: number;

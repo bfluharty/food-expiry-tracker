@@ -28,6 +28,9 @@ import {
   status as trackingStatus,
   recipePerServing,
   recipeLogTotals,
+  scaleUsdaPer100g,
+  findUsdaCatalogDuplicate,
+  type UsdaPortion,
   type FoodItem,
   type FoodItemInput,
   type SyncResponse,
@@ -43,6 +46,7 @@ import { openBarcodeScanner } from './scanner.js';
 import { resolveBarcode, resolvePendingNutrition } from './resolver.js';
 import { foodEditorHtml, nutritionCardHtml, nutritionDetailHtml, nutritionEditorHtml, nutritionIndicator } from './nutrition-ui.js';
 import { recognizeNutritionLabel } from './nutrition-ocr.js';
+import { openUsdaSearchDialog, type UsdaFoodDetails } from './usda-search.js';
 import './styles.css';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -269,6 +273,7 @@ let recipeEditorState: {
 } | undefined;
 let recipeDetailEntryId: string | undefined;
 let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
+let usdaEditDraft: { sourceId: string; dataType: NutritionData['dataType']; gramWeight?: number } | undefined;
 let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
 let nutritionEditorOrigin: 'item' | 'detail' | undefined;
 let busyMessage: string | undefined;
@@ -550,7 +555,7 @@ function renderDashboard(active: FoodItem[], expiring: FoodItem[], expired: Food
       </section>
     </div>
     <section class="card next-card"><div class="section-title"><div><p class="eyebrow">UP NEXT</p><h2>Coming up soon</h2></div><button class="text-button" data-tab="items">See all →</button></div>${expiring.length ? renderFoodList(expiring.slice(0, 5), false) : '<p class="empty-note">No food is approaching its expiration date.</p>'}</section>
-    <p class="privacy-note"><span>◉</span> Pantry data is stored on this device and synced only when configured. Scanned barcodes are sent online for lookup. <button data-tab="settings">Learn about sync</button></p>`;
+    <p class="privacy-note"><span>◉</span> Pantry data is stored on this device and synced only when configured. Scanned barcodes and food searches are sent to the lookup service and on to nutrition providers. <button data-tab="settings">Learn about sync</button></p>`;
 }
 
 function renderItems(active: FoodItem[]): string {
@@ -815,6 +820,7 @@ function showItemDialog(id?: string): void {
       <div class="dialog-heading"><div><h2>${item ? 'Edit food' : 'Add food'}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>
       ${item?.category === 'Medicine' ? '' : `<div class="scan-options"><button type="button" class="button secondary" id="scan-barcode-button" data-action="scan-barcode">${item ? 'Scan / change barcode' : 'Scan barcode'}</button><button type="button" class="button secondary" id="scan-nutrition-label">Scan nutrition label</button><input id="nutrition-label-photo" class="sr-only" type="file" accept="image/*" capture="environment" tabindex="-1" /></div><p id="nutrition-label-status" class="nutrition-ocr-status" role="status" hidden></p>`}
       <label class="field-label" for="item-name">Food name</label><input id="item-name" name="name" class="text-field" required maxlength="120" placeholder="e.g. Whole milk" value="${escapeHtml(item?.name ?? draft?.name ?? '')}" />
+      ${item ? '' : '<button type="button" class="button secondary usda-entry-button" id="search-usda-button" data-action="search-usda">Search USDA</button>'}
       <label class="field-label" for="item-category">Category</label><select id="item-category" name="category" class="text-field" required><option value="" disabled ${!FOOD_CATEGORIES.some((category) => category === selectedCategory) ? 'selected' : ''}>Choose a category</option>${FOOD_CATEGORIES.map((category) => `<option value="${escapeHtml(category)}" ${selectedCategory === category ? 'selected' : ''}>${escapeHtml(category)}</option>`).join('')}</select>
       ${item ? '' : `<label class="add-to-pantry"><input id="add-to-pantry" type="checkbox" ${pantryFieldsVisible ? 'checked' : ''} ${isMedicine ? 'disabled' : ''} /><span>Add to pantry?</span></label>`}
       <fieldset id="pantry-fields" class="pantry-fields" ${pantryFieldsVisible ? '' : 'hidden disabled'}>
@@ -844,11 +850,14 @@ function showItemDialog(id?: string): void {
   const labelButton = dialog.querySelector<HTMLButtonElement>('#scan-nutrition-label');
   const labelPhoto = dialog.querySelector<HTMLInputElement>('#nutrition-label-photo');
   const labelStatus = dialog.querySelector<HTMLElement>('#nutrition-label-status');
+  const usdaButton = dialog.querySelector<HTMLButtonElement>('#search-usda-button');
   const updatePantryFields = () => {
     const medicine = categorySelect?.value === 'Medicine';
     if (medicine && addToPantryCheckbox) addToPantryCheckbox.checked = true;
     if (addToPantryCheckbox) addToPantryCheckbox.disabled = Boolean(medicine);
     const visible = Boolean(item || medicine || addToPantryCheckbox?.checked);
+    // USDA search only applies to foods saved for nutrition tracking, not pantry items.
+    if (usdaButton) usdaButton.hidden = Boolean(item) || visible;
     if (pantryFields) {
       pantryFields.hidden = !visible;
       pantryFields.disabled = !visible;
@@ -1089,14 +1098,17 @@ function catalogFoodInput(form: HTMLFormElement): CatalogFood {
     throw new Error('Add at least one nutrition value before saving a food for tracking.');
   }
   const barcode = scannedBarcode ? canonicalBarcode(scannedBarcode) : undefined;
-  const idKey = catalogIdKeyFor({ name, category: validCategory, ...(barcode ? { barcode } : {}) });
-  if (!idKey) throw new Error('This food needs a valid category or barcode.');
-  const id = foodIdForKey(idKey);
+  // USDA-search foods without a barcode get a random UUID: their identity is the
+  // USDA sourceId (checked for duplicates), never a computed name/category key.
+  const usdaSourced = !barcode && scannedNutrition?.source === 'usda' && Boolean(scannedNutrition.sourceId);
+  const idKey = usdaSourced ? undefined : catalogIdKeyFor({ name, category: validCategory, ...(barcode ? { barcode } : {}) });
+  if (!usdaSourced && !idKey) throw new Error('This food needs a valid category or barcode.');
+  const id = usdaSourced ? crypto.randomUUID() : foodIdForKey(idKey!);
   const existing = state.foods.find((food) => food.id === id);
   const now = new Date().toISOString();
   return {
     id,
-    idKey,
+    ...(idKey ? { idKey } : {}),
     name,
     category: validCategory,
     ...(barcode ? { barcode } : {}),
@@ -1104,6 +1116,54 @@ function catalogFoodInput(form: HTMLFormElement): CatalogFood {
     createdAt: existing?.createdAt ?? now,
     updatedAt: now
   };
+}
+
+function applyUsdaSelection(food: UsdaFoodDetails, portion: UsdaPortion, editingFood?: CatalogFood): void {
+  const gramWeight = portion.gramWeight;
+  const perServing = scaleUsdaPer100g(food.per100g, gramWeight);
+  const is100g = portion.text === '100 g' && gramWeight === 100;
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (editingFood) {
+    // Edit food: replace serving and nutrition only; name and category stay untouched.
+    usdaEditDraft = { sourceId: String(food.fdcId), dataType: food.dataType, gramWeight };
+    const amountInput = dialog?.querySelector<HTMLInputElement>('#nutrition-serving-amount');
+    const unitSelect = dialog?.querySelector<HTMLSelectElement>('#nutrition-serving-unit');
+    const textInput = dialog?.querySelector<HTMLInputElement>('#nutrition-serving-text');
+    if (amountInput) amountInput.value = String(is100g ? 100 : portion.amount);
+    if (unitSelect) unitSelect.value = is100g ? 'g' : 'other';
+    if (textInput) textInput.value = portion.text;
+    for (const entry of NUTRIENT_REGISTRY) {
+      const input = dialog?.querySelector<HTMLInputElement>(`[data-nutrient="${entry.key}"]`);
+      if (input) input.value = perServing[entry.key] !== undefined ? String(perServing[entry.key]) : '';
+    }
+    return;
+  }
+  const nutrition: NutritionData = {
+    v: 1,
+    source: 'usda',
+    sourceId: String(food.fdcId),
+    dataType: food.dataType,
+    fetchedAt: new Date().toISOString(),
+    serving: is100g
+      ? { amount: 100, unit: 'g', gramWeight: 100, text: '100 g' }
+      : { amount: portion.amount, unit: 'other', gramWeight, text: portion.text },
+    perServing,
+    edited: []
+  };
+  scannedNutrition = nutrition;
+  scannedServingsBasis = undefined;
+  scannedNutritionPending = false;
+  const nameInput = dialog?.querySelector<HTMLInputElement>('#item-name');
+  if (nameInput) nameInput.value = food.name.slice(0, 120);
+  const categorySelect = dialog?.querySelector<HTMLSelectElement>('#item-category');
+  if (categorySelect && food.categoryHint && food.categoryHint !== 'Medicine'
+    && FOOD_CATEGORIES.includes(food.categoryHint)) {
+    categorySelect.value = food.categoryHint;
+    categorySelect.dispatchEvent(new Event('change'));
+  }
+  const servingsInput = dialog?.querySelector<HTMLInputElement>('#item-servings');
+  if (servingsInput) servingsInput.value = '';
+  persistActiveFormDraft();
 }
 
 function nutritionFromForm(form: HTMLFormElement, prior?: NutritionData): NutritionData {
@@ -1126,17 +1186,22 @@ function nutritionFromForm(form: HTMLFormElement, prior?: NutritionData): Nutrit
       const value = Number(raw);
       if (!Number.isFinite(value) || value < 0) throw new Error(`${entry.label} must be a non-negative number.`);
       perServing[entry.key] = value;
-      edited.push(entry.key);
+      if (prior?.perServing[entry.key] !== value) edited.push(entry.key);
     }
   }
   return {
     v: 1,
     source: prior?.source && prior.source !== 'manual' ? prior.source : 'manual',
+    ...(prior?.sourceId ? { sourceId: prior.sourceId } : {}),
+    ...(prior?.dataType ? { dataType: prior.dataType } : {}),
     fetchedAt: new Date().toISOString(),
     serving: {
       amount,
       unit,
-      ...(text ? { text } : {})
+      ...(text ? { text } : {}),
+      ...(prior?.serving.gramWeight !== undefined && (unit === 'other' || unit === prior.serving.unit)
+        ? { gramWeight: prior.serving.gramWeight }
+        : {})
     },
     ...(servings ? { servingsPerContainer: servings, servingsBasis: 'user' } : {}),
     perServing,
@@ -1357,6 +1422,7 @@ function showFoodEditor(): void {
     event.preventDefault();
     const returnTo = foodEditorState?.returnTo;
     foodEditorState = undefined;
+    usdaEditDraft = undefined;
     if (returnTo === 'log') showLogDialog();
     else dialog.close();
   };
@@ -2010,6 +2076,7 @@ document.addEventListener('click', async (event) => {
     } else if (action === 'cancel-food-editor') {
       const returnTo = foodEditorState?.returnTo;
       foodEditorState = undefined;
+      usdaEditDraft = undefined;
       if (returnTo === 'log') showLogDialog();
       else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
@@ -2241,6 +2308,35 @@ document.addEventListener('click', async (event) => {
           syncAppNotice();
         },
         onError: showError
+      });
+      return;
+    } else if (action === 'search-usda') {
+      const endpoint = localStorage.getItem(settingKeys.lookupEndpoint) ?? '';
+      const secret = localStorage.getItem(settingKeys.secret) ?? '';
+      const editingFood = foodEditorState
+        ? state.foods.find((candidate) => candidate.id === foodEditorState!.foodId)
+        : undefined;
+      const mode = editingFood ? 'edit' as const : 'add' as const;
+      const usdaButton = document.querySelector<HTMLElement>('#search-usda-button')
+        ?? document.querySelector<HTMLElement>('#food-form [data-action="search-usda"]');
+      openUsdaSearchDialog({
+        endpoint,
+        secret,
+        mode,
+        beforeDetails: editingFood
+          ? () => Object.keys(editingFood.nutrition?.perServing ?? {}).length === 0
+            || window.confirm("Replace this food's serving and nutrition with the USDA values?")
+          : undefined,
+        findDuplicate: mode === 'add'
+          ? (fdcId) => findUsdaCatalogDuplicate(state.foods, fdcId)
+          : undefined,
+        onOpenExisting: (food) => {
+          foodEditorState = { foodId: food.id };
+          usdaEditDraft = undefined;
+          showFoodEditor();
+        },
+        onSelect: (food, portion) => applyUsdaSelection(food, portion, editingFood),
+        onClose: () => usdaButton?.focus()
       });
       return;
     } else if (action === 'edit' && id) {
@@ -2738,6 +2834,17 @@ document.addEventListener('submit', async (event) => {
       if (!name || name.length > 120) throw new Error('Enter a food name of 1–120 characters.');
       if (!validCategory || validCategory === 'Medicine') throw new Error('Choose a valid food category.');
       const nutrition = nutritionFromForm(form, food.nutrition);
+      if (usdaEditDraft) {
+        nutrition.source = 'usda';
+        nutrition.sourceId = usdaEditDraft.sourceId;
+        nutrition.dataType = usdaEditDraft.dataType;
+        nutrition.fetchedAt = new Date().toISOString();
+        nutrition.edited = [];
+        if (usdaEditDraft.gramWeight !== undefined) {
+          nutrition.serving = { ...nutrition.serving, gramWeight: usdaEditDraft.gramWeight };
+        }
+        usdaEditDraft = undefined;
+      }
       const idKey = catalogFoodIdKey(food);
       const { deletedAt: _deletedAt, ...rest } = food;
       const updated: CatalogFood = { ...rest, ...(idKey ? { idKey } : {}), name, category: validCategory, nutrition, updatedAt: new Date().toISOString() };

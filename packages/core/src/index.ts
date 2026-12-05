@@ -12,6 +12,7 @@ export * from './barcode.js';
 export * from './category-map.js';
 export * from './nutrition-validation.js';
 export * from './nutrition-normalize.js';
+export * from './usda-generic.js';
 export * from './nutrient-class.js';
 export * from './tracking.js';
 export * from './catalog.js';

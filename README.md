@@ -312,6 +312,17 @@ The Lambda validates the barcode, queries USDA and Open Food Facts in parallel w
 
 Lookup order is existing non-deleted item with the same barcode, local `products` cache, then the Lambda. Corrections written to an existing item are also written to the local products cache for that barcode. Pending lookups are retried on the app's online/focus/visibility triggers.
 
+## USDA food search
+
+The nutrition-side Add food and Edit food forms include a **Search USDA** button that queries the same Lookup Lambda:
+
+- `POST /usda/search` with `{ "query": string, "page": integer }` searches USDA FoodData Central Foundation and SR Legacy datasets (25 results per page, Foundation ranked first).
+- `POST /usda/food` with `{ "fdcId": integer }` returns per-100 g nutrient values plus cleaned household portions.
+
+Both routes use the same `x-api-key` shared secret, CORS settings, cached secrets, and USDA API key as the barcode route. Upstream calls abort after 8 seconds; HTTP 429 and 5xx responses return `{ "status": "error", "retryable": true, "reason": "rate_limited" | "upstream" | "timeout" }`. Search queries are never logged — only action, counts, status, and timing. The USDA free key defaults to roughly 1,000 requests per hour, so searches run on submit (never per keystroke) and the client caches results in memory for the session.
+
+Selected foods become catalog entries with a random UUID `id` and the USDA record id stored as `nutrition.sourceId` (plus `nutrition.dataType`). Duplicate USDA records are detected by `sourceId`, not by name, so foods without barcodes never share a computed identity.
+
 ## AWS backend
 
 ### Resources

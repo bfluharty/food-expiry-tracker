@@ -17,3 +17,22 @@ export function mapCategory(categoryText: string | undefined): FoodCategory {
   if (!text) return 'Misc';
   return CATEGORY_RULES.find((rule) => rule.keywords.some((keyword) => text.includes(keyword)))?.category ?? 'Misc';
 }
+
+const USDA_CATEGORY_RULES: ReadonlyArray<{ category: FoodCategory; keywords: readonly string[] }> = [
+  { category: 'Drink', keywords: ['beverage'] },
+  { category: 'Fruit', keywords: ['fruit'] },
+  { category: 'Veggie', keywords: ['vegetable'] },
+  { category: 'Meat/Beans', keywords: ['meat', 'poultry', 'game', 'finfish', 'shellfish', 'pork', 'lamb', 'veal', 'sausage', 'luncheon', 'dairy', 'egg', 'legume'] },
+  { category: 'Nuts/Seeds', keywords: ['nut', 'seed'] },
+  { category: 'Grain', keywords: ['cereal', 'grain', 'pasta', 'baked', 'breakfast'] },
+  { category: 'Snack', keywords: ['snack', 'sweet', 'candy', 'dessert'] },
+  { category: 'Meal', keywords: ['soup', 'sauce', 'gravy', 'meal', 'entree', 'restaurant', 'fast food', 'prepared'] }
+];
+
+/** Maps a USDA FoodData Central food category onto the app categories. Never returns Medicine. */
+export function mapUsdaCategory(categoryText: string | undefined): FoodCategory {
+  const text = (categoryText ?? '').trim().toLowerCase();
+  if (!text) return 'Misc';
+  const usda = USDA_CATEGORY_RULES.find((rule) => rule.keywords.some((keyword) => text.includes(keyword)));
+  return usda?.category ?? mapCategory(text);
+}

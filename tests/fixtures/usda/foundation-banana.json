@@ -1,0 +1,537 @@
+{
+ "fdcId": 1105314,
+ "description": "Bananas, ripe and slightly ripe, raw",
+ "dataType": "Foundation",
+ "foodCategory": "Fruits and Fruit Juices",
+ "foodNutrients": [
+  {
+   "nutrient": {
+    "id": 2045,
+    "number": "951",
+    "name": "Proximates",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1051,
+    "number": "255",
+    "name": "Water",
+    "unitName": "g"
+   },
+   "amount": 75.3
+  },
+  {
+   "nutrient": {
+    "id": 1008,
+    "number": "208",
+    "name": "Energy",
+    "unitName": "kcal"
+   },
+   "amount": 97
+  },
+  {
+   "nutrient": {
+    "id": 1062,
+    "number": "268",
+    "name": "Energy",
+    "unitName": "kJ"
+   },
+   "amount": 408
+  },
+  {
+   "nutrient": {
+    "id": 1002,
+    "number": "202",
+    "name": "Nitrogen",
+    "unitName": "g"
+   },
+   "amount": 0.12
+  },
+  {
+   "nutrient": {
+    "id": 1003,
+    "number": "203",
+    "name": "Protein",
+    "unitName": "g"
+   },
+   "amount": 0.74
+  },
+  {
+   "nutrient": {
+    "id": 1004,
+    "number": "204",
+    "name": "Total lipid (fat)",
+    "unitName": "g"
+   },
+   "amount": 0.29
+  },
+  {
+   "nutrient": {
+    "id": 1007,
+    "number": "207",
+    "name": "Ash",
+    "unitName": "g"
+   },
+   "amount": 0.7
+  },
+  {
+   "nutrient": {
+    "id": 2039,
+    "number": "956",
+    "name": "Carbohydrates",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1005,
+    "number": "205",
+    "name": "Carbohydrate, by difference",
+    "unitName": "g"
+   },
+   "amount": 23
+  },
+  {
+   "nutrient": {
+    "id": 1050,
+    "number": "205.2",
+    "name": "Carbohydrate, by summation",
+    "unitName": "g"
+   },
+   "amount": 21.2
+  },
+  {
+   "nutrient": {
+    "id": 1079,
+    "number": "291",
+    "name": "Fiber, total dietary",
+    "unitName": "g"
+   },
+   "amount": 1.7
+  },
+  {
+   "nutrient": {
+    "id": 2033,
+    "number": "293",
+    "name": "Total dietary fiber (AOAC 2011.25)",
+    "unitName": "g"
+   },
+   "amount": 4.62
+  },
+  {
+   "nutrient": {
+    "id": 1063,
+    "number": "269.3",
+    "name": "Sugars, Total",
+    "unitName": "g"
+   },
+   "amount": 15.8
+  },
+  {
+   "nutrient": {
+    "id": 1010,
+    "number": "210",
+    "name": "Sucrose",
+    "unitName": "g"
+   },
+   "amount": 4.18
+  },
+  {
+   "nutrient": {
+    "id": 1011,
+    "number": "211",
+    "name": "Glucose",
+    "unitName": "g"
+   },
+   "amount": 5.55
+  },
+  {
+   "nutrient": {
+    "id": 1012,
+    "number": "212",
+    "name": "Fructose",
+    "unitName": "g"
+   },
+   "amount": 6.09
+  },
+  {
+   "nutrient": {
+    "id": 1013,
+    "number": "213",
+    "name": "Lactose",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1014,
+    "number": "214",
+    "name": "Maltose",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1075,
+    "number": "287",
+    "name": "Galactose",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1009,
+    "number": "209",
+    "name": "Starch",
+    "unitName": "g"
+   },
+   "amount": 3.66
+  },
+  {
+   "nutrient": {
+    "id": 1025,
+    "number": "229",
+    "name": "Organic acids",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1032,
+    "number": "236",
+    "name": "Citric acid",
+    "unitName": "mg"
+   },
+   "amount": 341
+  },
+  {
+   "nutrient": {
+    "id": 1039,
+    "number": "243",
+    "name": "Malic acid",
+    "unitName": "mg"
+   },
+   "amount": 369
+  },
+  {
+   "nutrient": {
+    "id": 2043,
+    "number": "300",
+    "name": "Minerals",
+    "unitName": "mg"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1087,
+    "number": "301",
+    "name": "Calcium, Ca",
+    "unitName": "mg"
+   },
+   "amount": 5
+  },
+  {
+   "nutrient": {
+    "id": 1089,
+    "number": "303",
+    "name": "Iron, Fe",
+    "unitName": "mg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1090,
+    "number": "304",
+    "name": "Magnesium, Mg",
+    "unitName": "mg"
+   },
+   "amount": 28
+  },
+  {
+   "nutrient": {
+    "id": 1091,
+    "number": "305",
+    "name": "Phosphorus, P",
+    "unitName": "mg"
+   },
+   "amount": 22
+  },
+  {
+   "nutrient": {
+    "id": 1092,
+    "number": "306",
+    "name": "Potassium, K",
+    "unitName": "mg"
+   },
+   "amount": 326
+  },
+  {
+   "nutrient": {
+    "id": 1093,
+    "number": "307",
+    "name": "Sodium, Na",
+    "unitName": "mg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1095,
+    "number": "309",
+    "name": "Zinc, Zn",
+    "unitName": "mg"
+   },
+   "amount": 0.16
+  },
+  {
+   "nutrient": {
+    "id": 1098,
+    "number": "312",
+    "name": "Copper, Cu",
+    "unitName": "mg"
+   },
+   "amount": 0.101
+  },
+  {
+   "nutrient": {
+    "id": 1101,
+    "number": "315",
+    "name": "Manganese, Mn",
+    "unitName": "mg"
+   },
+   "amount": 0.258
+  },
+  {
+   "nutrient": {
+    "id": 1100,
+    "number": "314",
+    "name": "Iodine, I",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1103,
+    "number": "317",
+    "name": "Selenium, Se",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 2046,
+    "number": "952",
+    "name": "Vitamins and Other Components",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "id": 1162,
+    "number": "401",
+    "name": "Vitamin C, total ascorbic acid",
+    "unitName": "mg"
+   },
+   "amount": 12.3
+  },
+  {
+   "nutrient": {
+    "id": 1165,
+    "number": "404",
+    "name": "Thiamin",
+    "unitName": "mg"
+   },
+   "amount": 0.056
+  },
+  {
+   "nutrient": {
+    "id": 1166,
+    "number": "405",
+    "name": "Riboflavin",
+    "unitName": "mg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1167,
+    "number": "406",
+    "name": "Niacin",
+    "unitName": "mg"
+   },
+   "amount": 0.662
+  },
+  {
+   "nutrient": {
+    "id": 1175,
+    "number": "415",
+    "name": "Vitamin B-6",
+    "unitName": "mg"
+   },
+   "amount": 0.209
+  },
+  {
+   "nutrient": {
+    "id": 1176,
+    "number": "416",
+    "name": "Biotin",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1177,
+    "number": "417",
+    "name": "Folate, total",
+    "unitName": "µg"
+   },
+   "amount": 14
+  },
+  {
+   "nutrient": {
+    "id": 1106,
+    "number": "320",
+    "name": "Vitamin A, RAE",
+    "unitName": "µg"
+   },
+   "amount": 1
+  },
+  {
+   "nutrient": {
+    "id": 1107,
+    "number": "321",
+    "name": "Carotene, beta",
+    "unitName": "µg"
+   },
+   "amount": 8
+  },
+  {
+   "nutrient": {
+    "id": 1159,
+    "number": "321.1",
+    "name": "cis-beta-Carotene",
+    "unitName": "µg"
+   },
+   "amount": 1
+  },
+  {
+   "nutrient": {
+    "id": 2028,
+    "number": "321.2",
+    "name": "trans-beta-Carotene",
+    "unitName": "µg"
+   },
+   "amount": 7
+  },
+  {
+   "nutrient": {
+    "id": 1108,
+    "number": "322",
+    "name": "Carotene, alpha",
+    "unitName": "µg"
+   },
+   "amount": 7
+  },
+  {
+   "nutrient": {
+    "id": 1120,
+    "number": "334",
+    "name": "Cryptoxanthin, beta",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 2032,
+    "number": "335",
+    "name": "Cryptoxanthin, alpha",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1160,
+    "number": "337.1",
+    "name": "cis-Lycopene",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 2029,
+    "number": "337.2",
+    "name": "trans-Lycopene",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1161,
+    "number": "338.3",
+    "name": "cis-Lutein/Zeaxanthin",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1185,
+    "number": "430",
+    "name": "Vitamin K (phylloquinone)",
+    "unitName": "µg"
+   },
+   "amount": 0.1
+  },
+  {
+   "nutrient": {
+    "id": 1184,
+    "number": "429",
+    "name": "Vitamin K (Dihydrophylloquinone)",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "id": 1183,
+    "number": "428",
+    "name": "Vitamin K (Menaquinone-4)",
+    "unitName": "µg"
+   },
+   "amount": 0
+  }
+ ],
+ "foodPortions": [
+  {
+   "amount": 1,
+   "gramWeight": 115,
+   "modifier": "Peeled",
+   "sequenceNumber": 1,
+   "measureUnit": {
+    "name": "Banana",
+    "abbreviation": "Banana"
+   }
+  },
+  {
+   "amount": 1,
+   "gramWeight": 140,
+   "sequenceNumber": 1,
+   "measureUnit": {
+    "name": "RACC",
+    "abbreviation": "RACC"
+   }
+  }
+ ]
+}

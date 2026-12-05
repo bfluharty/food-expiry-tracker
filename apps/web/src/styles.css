@@ -494,3 +494,29 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
   .scanner-panel video { height: min(30vh, 240px); }
   .nutrition-card { padding: 16px; }
 }
+
+.usda-dialog { padding: 20px; }
+.usda-search-form { margin-bottom: 12px; }
+.usda-search-row { display: flex; gap: 8px; }
+.usda-search-row .text-field { flex: 1; min-width: 0; }
+.usda-results { display: flex; flex-direction: column; gap: 6px; }
+.usda-result { display: flex; align-items: stretch; gap: 8px; border: 1px solid #e8eae4; border-radius: 10px; overflow: hidden; }
+.usda-result-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 0; background: #fff; text-align: left; cursor: pointer; }
+.usda-result-main:hover { background: #f4f8f3; }
+.usda-result-main:disabled { cursor: default; opacity: .6; }
+.usda-result-main strong { font-size: 13px; color: #293d34; }
+.usda-result-main small { color: #929a94; font-size: 11px; }
+.usda-result-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 4px; padding: 8px 10px; border-left: 1px solid #eef1ec; }
+.usda-badge { font-size: 10px; font-weight: 700; color: #627c68; background: #eef3ec; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.usda-badge.foundation { color: #2f5d46; background: #e2efe4; }
+.usda-link { font-size: 10px; color: #4d7a5f; white-space: nowrap; }
+.usda-more { margin-top: 10px; width: 100%; }
+.usda-portions { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.usda-portion { display: flex; align-items: center; gap: 10px; border: 1px solid #e3e7e0; border-radius: 10px; padding: 12px; cursor: pointer; }
+.usda-portion:has(input:checked) { border-color: #84aa81; background: #f2f8f0; }
+.usda-message.usda-error { color: #a8433c; }
+.usda-loading { padding: 24px 0; text-align: center; }
+@media (max-width: 600px) {
+  .usda-dialog { padding: 16px; }
+}
+.usda-entry-button { margin: 10px 0 2px; width: 100%; }

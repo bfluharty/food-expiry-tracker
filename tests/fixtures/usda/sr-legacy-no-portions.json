@@ -1,0 +1,787 @@
+{
+ "fdcId": 171075,
+ "description": "Chicken, broilers or fryers, breast, meat and skin, cooked, roasted (no portions fixture)",
+ "dataType": "SR Legacy",
+ "foodCategory": "Poultry Products",
+ "foodNutrients": [
+  {
+   "nutrient": {
+    "number": "951",
+    "name": "Proximates",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "number": "255",
+    "name": "Water",
+    "unitName": "g"
+   },
+   "amount": 62.44
+  },
+  {
+   "nutrient": {
+    "number": "208",
+    "name": "Energy",
+    "unitName": "kcal"
+   },
+   "amount": 197
+  },
+  {
+   "nutrient": {
+    "number": "268",
+    "name": "Energy",
+    "unitName": "kJ"
+   },
+   "amount": 824
+  },
+  {
+   "nutrient": {
+    "number": "203",
+    "name": "Protein",
+    "unitName": "g"
+   },
+   "amount": 29.8
+  },
+  {
+   "nutrient": {
+    "number": "204",
+    "name": "Total lipid (fat)",
+    "unitName": "g"
+   },
+   "amount": 7.78
+  },
+  {
+   "nutrient": {
+    "number": "207",
+    "name": "Ash",
+    "unitName": "g"
+   },
+   "amount": 0.99
+  },
+  {
+   "nutrient": {
+    "number": "956",
+    "name": "Carbohydrates",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "number": "205",
+    "name": "Carbohydrate, by difference",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "291",
+    "name": "Fiber, total dietary",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "269",
+    "name": "Total Sugars",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "300",
+    "name": "Minerals",
+    "unitName": "mg"
+   }
+  },
+  {
+   "nutrient": {
+    "number": "301",
+    "name": "Calcium, Ca",
+    "unitName": "mg"
+   },
+   "amount": 14
+  },
+  {
+   "nutrient": {
+    "number": "303",
+    "name": "Iron, Fe",
+    "unitName": "mg"
+   },
+   "amount": 1.07
+  },
+  {
+   "nutrient": {
+    "number": "304",
+    "name": "Magnesium, Mg",
+    "unitName": "mg"
+   },
+   "amount": 27
+  },
+  {
+   "nutrient": {
+    "number": "305",
+    "name": "Phosphorus, P",
+    "unitName": "mg"
+   },
+   "amount": 214
+  },
+  {
+   "nutrient": {
+    "number": "306",
+    "name": "Potassium, K",
+    "unitName": "mg"
+   },
+   "amount": 245
+  },
+  {
+   "nutrient": {
+    "number": "307",
+    "name": "Sodium, Na",
+    "unitName": "mg"
+   },
+   "amount": 71
+  },
+  {
+   "nutrient": {
+    "number": "309",
+    "name": "Zinc, Zn",
+    "unitName": "mg"
+   },
+   "amount": 1.02
+  },
+  {
+   "nutrient": {
+    "number": "312",
+    "name": "Copper, Cu",
+    "unitName": "mg"
+   },
+   "amount": 0.05
+  },
+  {
+   "nutrient": {
+    "number": "315",
+    "name": "Manganese, Mn",
+    "unitName": "mg"
+   },
+   "amount": 0.018
+  },
+  {
+   "nutrient": {
+    "number": "317",
+    "name": "Selenium, Se",
+    "unitName": "µg"
+   },
+   "amount": 24.7
+  },
+  {
+   "nutrient": {
+    "number": "952",
+    "name": "Vitamins and Other Components",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "number": "401",
+    "name": "Vitamin C, total ascorbic acid",
+    "unitName": "mg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "404",
+    "name": "Thiamin",
+    "unitName": "mg"
+   },
+   "amount": 0.066
+  },
+  {
+   "nutrient": {
+    "number": "405",
+    "name": "Riboflavin",
+    "unitName": "mg"
+   },
+   "amount": 0.119
+  },
+  {
+   "nutrient": {
+    "number": "406",
+    "name": "Niacin",
+    "unitName": "mg"
+   },
+   "amount": 12.71
+  },
+  {
+   "nutrient": {
+    "number": "410",
+    "name": "Pantothenic acid",
+    "unitName": "mg"
+   },
+   "amount": 0.936
+  },
+  {
+   "nutrient": {
+    "number": "415",
+    "name": "Vitamin B-6",
+    "unitName": "mg"
+   },
+   "amount": 0.56
+  },
+  {
+   "nutrient": {
+    "number": "417",
+    "name": "Folate, total",
+    "unitName": "µg"
+   },
+   "amount": 4
+  },
+  {
+   "nutrient": {
+    "number": "431",
+    "name": "Folic acid",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "432",
+    "name": "Folate, food",
+    "unitName": "µg"
+   },
+   "amount": 4
+  },
+  {
+   "nutrient": {
+    "number": "435",
+    "name": "Folate, DFE",
+    "unitName": "µg"
+   },
+   "amount": 4
+  },
+  {
+   "nutrient": {
+    "number": "421",
+    "name": "Choline, total",
+    "unitName": "mg"
+   },
+   "amount": 72.8
+  },
+  {
+   "nutrient": {
+    "number": "454",
+    "name": "Betaine",
+    "unitName": "mg"
+   },
+   "amount": 6.2
+  },
+  {
+   "nutrient": {
+    "number": "418",
+    "name": "Vitamin B-12",
+    "unitName": "µg"
+   },
+   "amount": 0.32
+  },
+  {
+   "nutrient": {
+    "number": "578",
+    "name": "Vitamin B-12, added",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "320",
+    "name": "Vitamin A, RAE",
+    "unitName": "µg"
+   },
+   "amount": 28
+  },
+  {
+   "nutrient": {
+    "number": "319",
+    "name": "Retinol",
+    "unitName": "µg"
+   },
+   "amount": 28
+  },
+  {
+   "nutrient": {
+    "number": "321",
+    "name": "Carotene, beta",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "322",
+    "name": "Carotene, alpha",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "334",
+    "name": "Cryptoxanthin, beta",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "318",
+    "name": "Vitamin A, IU",
+    "unitName": "IU"
+   },
+   "amount": 93
+  },
+  {
+   "nutrient": {
+    "number": "337",
+    "name": "Lycopene",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "338",
+    "name": "Lutein + zeaxanthin",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "323",
+    "name": "Vitamin E (alpha-tocopherol)",
+    "unitName": "mg"
+   },
+   "amount": 0.27
+  },
+  {
+   "nutrient": {
+    "number": "573",
+    "name": "Vitamin E, added",
+    "unitName": "mg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "324",
+    "name": "Vitamin D (D2 + D3), International Units",
+    "unitName": "IU"
+   },
+   "amount": 5
+  },
+  {
+   "nutrient": {
+    "number": "328",
+    "name": "Vitamin D (D2 + D3)",
+    "unitName": "µg"
+   },
+   "amount": 0.1
+  },
+  {
+   "nutrient": {
+    "number": "326",
+    "name": "Vitamin D3 (cholecalciferol)",
+    "unitName": "µg"
+   },
+   "amount": 0.1
+  },
+  {
+   "nutrient": {
+    "number": "430",
+    "name": "Vitamin K (phylloquinone)",
+    "unitName": "µg"
+   },
+   "amount": 0.3
+  },
+  {
+   "nutrient": {
+    "number": "429",
+    "name": "Vitamin K (Dihydrophylloquinone)",
+    "unitName": "µg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "950",
+    "name": "Lipids",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "number": "606",
+    "name": "Fatty acids, total saturated",
+    "unitName": "g"
+   },
+   "amount": 2.19
+  },
+  {
+   "nutrient": {
+    "number": "607",
+    "name": "SFA 4:0",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "608",
+    "name": "SFA 6:0",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "609",
+    "name": "SFA 8:0",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "610",
+    "name": "SFA 10:0",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "611",
+    "name": "SFA 12:0",
+    "unitName": "g"
+   },
+   "amount": 0.01
+  },
+  {
+   "nutrient": {
+    "number": "612",
+    "name": "SFA 14:0",
+    "unitName": "g"
+   },
+   "amount": 0.06
+  },
+  {
+   "nutrient": {
+    "number": "613",
+    "name": "SFA 16:0",
+    "unitName": "g"
+   },
+   "amount": 1.61
+  },
+  {
+   "nutrient": {
+    "number": "614",
+    "name": "SFA 18:0",
+    "unitName": "g"
+   },
+   "amount": 0.45
+  },
+  {
+   "nutrient": {
+    "number": "645",
+    "name": "Fatty acids, total monounsaturated",
+    "unitName": "g"
+   },
+   "amount": 3.03
+  },
+  {
+   "nutrient": {
+    "number": "626",
+    "name": "MUFA 16:1",
+    "unitName": "g"
+   },
+   "amount": 0.4
+  },
+  {
+   "nutrient": {
+    "number": "617",
+    "name": "MUFA 18:1",
+    "unitName": "g"
+   },
+   "amount": 2.51
+  },
+  {
+   "nutrient": {
+    "number": "628",
+    "name": "MUFA 20:1",
+    "unitName": "g"
+   },
+   "amount": 0.08
+  },
+  {
+   "nutrient": {
+    "number": "630",
+    "name": "MUFA 22:1",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "646",
+    "name": "Fatty acids, total polyunsaturated",
+    "unitName": "g"
+   },
+   "amount": 1.66
+  },
+  {
+   "nutrient": {
+    "number": "618",
+    "name": "PUFA 18:2",
+    "unitName": "g"
+   },
+   "amount": 1.41
+  },
+  {
+   "nutrient": {
+    "number": "619",
+    "name": "PUFA 18:3",
+    "unitName": "g"
+   },
+   "amount": 0.06
+  },
+  {
+   "nutrient": {
+    "number": "627",
+    "name": "PUFA 18:4",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "620",
+    "name": "PUFA 20:4",
+    "unitName": "g"
+   },
+   "amount": 0.07
+  },
+  {
+   "nutrient": {
+    "number": "629",
+    "name": "PUFA 20:5 n-3 (EPA)",
+    "unitName": "g"
+   },
+   "amount": 0.01
+  },
+  {
+   "nutrient": {
+    "number": "631",
+    "name": "PUFA 22:5 n-3 (DPA)",
+    "unitName": "g"
+   },
+   "amount": 0.01
+  },
+  {
+   "nutrient": {
+    "number": "621",
+    "name": "PUFA 22:6 n-3 (DHA)",
+    "unitName": "g"
+   },
+   "amount": 0.03
+  },
+  {
+   "nutrient": {
+    "number": "601",
+    "name": "Cholesterol",
+    "unitName": "mg"
+   },
+   "amount": 84
+  },
+  {
+   "nutrient": {
+    "number": "500",
+    "name": "Amino acids",
+    "unitName": "g"
+   }
+  },
+  {
+   "nutrient": {
+    "number": "501",
+    "name": "Tryptophan",
+    "unitName": "g"
+   },
+   "amount": 0.34
+  },
+  {
+   "nutrient": {
+    "number": "502",
+    "name": "Threonine",
+    "unitName": "g"
+   },
+   "amount": 1.244
+  },
+  {
+   "nutrient": {
+    "number": "503",
+    "name": "Isoleucine",
+    "unitName": "g"
+   },
+   "amount": 1.525
+  },
+  {
+   "nutrient": {
+    "number": "504",
+    "name": "Leucine",
+    "unitName": "g"
+   },
+   "amount": 2.198
+  },
+  {
+   "nutrient": {
+    "number": "505",
+    "name": "Lysine",
+    "unitName": "g"
+   },
+   "amount": 2.473
+  },
+  {
+   "nutrient": {
+    "number": "506",
+    "name": "Methionine",
+    "unitName": "g"
+   },
+   "amount": 0.807
+  },
+  {
+   "nutrient": {
+    "number": "507",
+    "name": "Cystine",
+    "unitName": "g"
+   },
+   "amount": 0.39
+  },
+  {
+   "nutrient": {
+    "number": "508",
+    "name": "Phenylalanine",
+    "unitName": "g"
+   },
+   "amount": 1.169
+  },
+  {
+   "nutrient": {
+    "number": "509",
+    "name": "Tyrosine",
+    "unitName": "g"
+   },
+   "amount": 0.98
+  },
+  {
+   "nutrient": {
+    "number": "510",
+    "name": "Valine",
+    "unitName": "g"
+   },
+   "amount": 1.461
+  },
+  {
+   "nutrient": {
+    "number": "511",
+    "name": "Arginine",
+    "unitName": "g"
+   },
+   "amount": 1.837
+  },
+  {
+   "nutrient": {
+    "number": "512",
+    "name": "Histidine",
+    "unitName": "g"
+   },
+   "amount": 0.897
+  },
+  {
+   "nutrient": {
+    "number": "513",
+    "name": "Alanine",
+    "unitName": "g"
+   },
+   "amount": 1.688
+  },
+  {
+   "nutrient": {
+    "number": "514",
+    "name": "Aspartic acid",
+    "unitName": "g"
+   },
+   "amount": 2.657
+  },
+  {
+   "nutrient": {
+    "number": "515",
+    "name": "Glutamic acid",
+    "unitName": "g"
+   },
+   "amount": 4.404
+  },
+  {
+   "nutrient": {
+    "number": "516",
+    "name": "Glycine",
+    "unitName": "g"
+   },
+   "amount": 1.72
+  },
+  {
+   "nutrient": {
+    "number": "517",
+    "name": "Proline",
+    "unitName": "g"
+   },
+   "amount": 1.347
+  },
+  {
+   "nutrient": {
+    "number": "518",
+    "name": "Serine",
+    "unitName": "g"
+   },
+   "amount": 1.04
+  },
+  {
+   "nutrient": {
+    "number": "221",
+    "name": "Alcohol, ethyl",
+    "unitName": "g"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "262",
+    "name": "Caffeine",
+    "unitName": "mg"
+   },
+   "amount": 0
+  },
+  {
+   "nutrient": {
+    "number": "263",
+    "name": "Theobromine",
+    "unitName": "mg"
+   },
+   "amount": 0
+  }
+ ],
+ "foodPortions": []
+}

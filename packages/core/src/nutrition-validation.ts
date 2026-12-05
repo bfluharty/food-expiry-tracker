@@ -16,6 +16,12 @@ export function nutritionValidationError(value: unknown): string | undefined {
   if (nutrition.sourceId !== undefined && (typeof nutrition.sourceId !== 'string' || nutrition.sourceId.length > 120)) {
     return 'Nutrition sourceId must be a string of at most 120 characters.';
   }
+  if (nutrition.dataType !== undefined
+    && nutrition.dataType !== 'Foundation'
+    && nutrition.dataType !== 'SR Legacy'
+    && nutrition.dataType !== 'Branded') {
+    return 'Nutrition dataType must be Foundation, SR Legacy, or Branded.';
+  }
   if (typeof nutrition.serving !== 'object' || nutrition.serving === null) return 'Nutrition serving must be an object.';
   const serving = nutrition.serving as Record<string, unknown>;
   if (typeof serving.amount !== 'number' || !Number.isFinite(serving.amount) || serving.amount <= 0) {

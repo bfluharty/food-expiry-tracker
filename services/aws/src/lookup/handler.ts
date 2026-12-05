@@ -2,6 +2,7 @@ import type { LambdaFunctionURLEvent, LambdaFunctionURLResult } from 'aws-lambda
 import { barcodeVariants, canonicalBarcode, compareBarcode } from '../../../../packages/core/src/barcode.js';
 import { normalizeOffProduct, normalizeUsdaFood, nutritionCompleteness } from '../../../../packages/core/src/nutrition-normalize.js';
 import type { NutritionCandidate } from '../../../../packages/core/src/nutrition-normalize.js';
+import { normalizeUsdaGenericFood } from '../../../../packages/core/src/usda-generic.js';
 import { constantTimeEqual, getSyncSecret } from '../shared/sync-auth.js';
 import { getUsdaApiKey } from '../shared/lookup-config.js';
 
@@ -71,7 +72,8 @@ export async function lookupBarcode(
 export async function handler(event: LambdaFunctionURLEvent): Promise<LambdaFunctionURLResult> {
   const method = event.requestContext.http.method;
   if (method === 'OPTIONS') return lookupResponse(204, '');
-  if (method !== 'POST' || (event.rawPath !== '/' && event.rawPath !== '/lookup')) {
+  const isUsdaRoute = event.rawPath === '/usda/search' || event.rawPath === '/usda/food';
+  if (method !== 'POST' || (event.rawPath !== '/' && event.rawPath !== '/lookup' && !isUsdaRoute)) {
     return lookupResponse(404, { error: 'Not found' });
   }
 
@@ -90,6 +92,10 @@ export async function handler(event: LambdaFunctionURLEvent): Promise<LambdaFunc
     } catch {
       return lookupResponse(400, { error: 'Request body must be valid JSON.' });
     }
+    if (isUsdaRoute) {
+      const usdaApiKey = await getUsdaApiKey();
+      return await handleUsdaRoute(event.rawPath, parsed, usdaApiKey);
+    }
     if (typeof parsed !== 'object' || parsed === null
       || typeof (parsed as { barcode?: unknown }).barcode !== 'string') {
       return lookupResponse(400, { error: 'Request must contain a barcode string.' });
@@ -103,6 +109,158 @@ export async function handler(event: LambdaFunctionURLEvent): Promise<LambdaFunc
     if (error instanceof LookupError) return lookupResponse(error.status, { error: error.message });
     console.error('Failed to look up barcode', error);
     return lookupResponse(500, { error: 'Internal server error' });
+  }
+}
+
+async function handleUsdaRoute(
+  path: string,
+  parsed: unknown,
+  usdaApiKey: string | undefined
+): Promise<LambdaFunctionURLResult> {
+  if (!usdaApiKey) {
+    return lookupResponse(500, { status: 'error', retryable: true, reason: 'upstream' });
+  }
+  try {
+    if (path === '/usda/search') return await usdaSearchRoute(parsed, usdaApiKey);
+    return await usdaFoodRoute(parsed, usdaApiKey);
+  } catch (error) {
+    if (error instanceof UsdaUpstreamError) {
+      const status = error.reason === 'rate_limited' ? 429 : error.reason === 'timeout' ? 504 : 502;
+      console.warn('USDA route upstream failure', { path, reason: error.reason });
+      return lookupResponse(status, { status: 'error', retryable: true, reason: error.reason });
+    }
+    if (error instanceof LookupError) return lookupResponse(error.status, { error: error.message });
+    throw error;
+  }
+}
+
+export interface UsdaSearchResult {
+  status: 'ok';
+  page: number;
+  total: number;
+  hasMore: boolean;
+  results: Array<{ fdcId: number; description: string; dataType: string; category?: string }>;
+}
+
+export async function usdaSearchFoods(
+  query: string,
+  page: number,
+  usdaApiKey: string,
+  fetchImpl: FetchLike = fetch
+): Promise<UsdaSearchResult> {
+  const started = Date.now();
+  const response = await usdaFetch('https://api.nal.usda.gov/fdc/v1/foods/search', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query,
+      dataType: ['Foundation', 'SR Legacy'],
+      pageSize: 25,
+      pageNumber: page
+    })
+  }, usdaApiKey, fetchImpl);
+  const body = await response.json() as {
+    totalHits?: number;
+    currentPage?: number;
+    foods?: Array<{ fdcId?: number; description?: string; dataType?: string; foodCategory?: unknown }>;
+  };
+  const foods = body.foods ?? [];
+  const results = foods
+    .filter((food): food is { fdcId: number; description: string; dataType: string; foodCategory?: unknown } =>
+      typeof food.fdcId === 'number' && typeof food.description === 'string' && typeof food.dataType === 'string')
+    .map((food) => ({
+      fdcId: food.fdcId,
+      description: food.description,
+      dataType: food.dataType,
+      ...(typeof food.foodCategory === 'string' && food.foodCategory.trim() ? { category: food.foodCategory.trim() } : {})
+    }));
+  // Foundation results rank ahead of SR Legacy within the page, preserving upstream order otherwise.
+  results.sort((first, second) => (first.dataType === 'Foundation' ? 0 : 1) - (second.dataType === 'Foundation' ? 0 : 1));
+  const total = typeof body.totalHits === 'number' ? body.totalHits : results.length;
+  const currentPage = typeof body.currentPage === 'number' ? body.currentPage : page;
+  console.log('USDA search', { page, resultCount: results.length, total, elapsedMs: Date.now() - started });
+  return { status: 'ok', page: currentPage, total, hasMore: currentPage * 25 < total, results };
+}
+
+async function usdaSearchRoute(parsed: unknown, usdaApiKey: string): Promise<LambdaFunctionURLResult> {
+  const input = parsed as { query?: unknown; page?: unknown };
+  const query = typeof input?.query === 'string' ? input.query.trim() : '';
+  if (query.length < 2 || query.length > 100) {
+    return lookupResponse(400, { error: 'Query must be 2 to 100 characters.' });
+  }
+  const page = input?.page === undefined ? 1 : input.page;
+  if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > 20) {
+    return lookupResponse(400, { error: 'Page must be an integer between 1 and 20.' });
+  }
+  const result = await usdaSearchFoods(query, page, usdaApiKey);
+  return lookupResponse(200, result);
+}
+
+export async function usdaFoodDetails(
+  fdcId: number,
+  usdaApiKey: string,
+  fetchImpl: FetchLike = fetch
+): Promise<ReturnType<typeof normalizeUsdaGenericFood>> {
+  const url = new URL(`https://api.nal.usda.gov/fdc/v1/food/${fdcId}`);
+  url.searchParams.set('api_key', usdaApiKey);
+  url.searchParams.set('format', 'full');
+  const response = await usdaFetch(url.toString(), { method: 'GET' }, usdaApiKey, fetchImpl);
+  if (response.status === 404) return undefined;
+  return normalizeUsdaGenericFood(await response.json());
+}
+
+async function usdaFoodRoute(parsed: unknown, usdaApiKey: string): Promise<LambdaFunctionURLResult> {
+  const fdcId = (parsed as { fdcId?: unknown })?.fdcId;
+  if (typeof fdcId !== 'number' || !Number.isInteger(fdcId) || fdcId <= 0) {
+    return lookupResponse(400, { error: 'fdcId must be a positive integer.' });
+  }
+  const food = await usdaFoodDetails(fdcId, usdaApiKey);
+  if (!food) {
+    return lookupResponse(404, { status: 'error', retryable: false, reason: 'not_found' });
+  }
+  console.log('USDA food detail', { fdcId, nutrientCount: Object.keys(food.per100g).length, portionCount: food.portions.length });
+  return lookupResponse(200, {
+    status: 'found',
+    food: {
+      fdcId: food.fdcId,
+      name: food.name,
+      dataType: food.dataType,
+      categoryHint: food.categoryHint,
+      per100g: food.per100g,
+      portions: food.portions,
+      warnings: food.warnings
+    }
+  });
+}
+
+class UsdaUpstreamError extends Error {
+  constructor(readonly reason: 'rate_limited' | 'upstream' | 'timeout') {
+    super(`USDA upstream ${reason}`);
+  }
+}
+
+async function usdaFetch(
+  url: string,
+  init: RequestInit,
+  apiKey: string,
+  fetchImpl: FetchLike
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const target = typeof url === 'string' && url.includes('api.nal.usda.gov') && !url.includes('api_key=')
+      ? `${url}${url.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(apiKey)}`
+      : url;
+    const response = await fetchImpl(target, { ...init, signal: controller.signal });
+    if (response.status === 429) throw new UsdaUpstreamError('rate_limited');
+    if (response.status >= 500) throw new UsdaUpstreamError('upstream');
+    return response;
+  } catch (error) {
+    if (error instanceof UsdaUpstreamError) throw error;
+    if (error instanceof Error && error.name === 'AbortError') throw new UsdaUpstreamError('timeout');
+    throw new UsdaUpstreamError('upstream');
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
