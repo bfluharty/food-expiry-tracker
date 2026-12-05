@@ -650,6 +650,63 @@ function renderNutrition(): string {
     ${renderHistory(profile, tracked)}`;
 }
 
+function niceStep(target: number): number {
+  const power = Math.pow(10, Math.floor(Math.log10(target)));
+  const normalized = target / power;
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  return step * power;
+}
+
+function trendChartSvg(dates: readonly string[], values: readonly (number | undefined)[], goal: number | undefined, key: NutrientKey, unit: string): string {
+  const width = 640;
+  const height = 230;
+  const margin = { top: 20, right: 14, bottom: 34, left: 48 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const defined = values.filter((value): value is number => value !== undefined);
+  if (!defined.length) {
+    return `<svg viewBox="0 0 ${width} ${height}" class="nutrition-trend" role="img" aria-label="No ${dates.length}-day trend data"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" fill="#85918a" font-size="12">No food logged in this range</text></svg>`;
+  }
+  const rawMax = Math.max(1, ...defined, goal ?? 0);
+  const step = niceStep(rawMax / 4);
+  const max = Math.max(step, Math.ceil(rawMax / step) * step);
+  const xFor = (index: number): number => dates.length === 1 ? margin.left + plotWidth / 2 : margin.left + index / (dates.length - 1) * plotWidth;
+  const yFor = (value: number): number => margin.top + plotHeight - value / max * plotHeight;
+  const format = (value: number): string => Math.abs(value) >= 100 ? String(Math.round(value)) : formatNutrientValue(key, value);
+  const dayFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+  const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, index) => {
+    const value = index * step;
+    const y = yFor(value);
+    return `<line x1="${margin.left}" x2="${margin.left + plotWidth}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#eef0ea"/><text x="${margin.left - 8}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#85918a">${format(value)}</text>`;
+  }).join('');
+  const segments: string[] = [];
+  const dots: string[] = [];
+  let current: string[] = [];
+  values.forEach((value, index) => {
+    if (value === undefined) {
+      if (current.length) segments.push(current.join(' '));
+      current = [];
+      return;
+    }
+    const x = xFor(index).toFixed(1);
+    const y = yFor(value).toFixed(1);
+    current.push(`${x},${y}`);
+    dots.push(`<circle cx="${x}" cy="${y}" r="2.6" fill="#183c31"><title>${dayFormat.format(new Date(dates[index] + 'T12:00:00'))}: ${formatNutrientValue(key, value)} ${unit}</title></circle>`);
+  });
+  if (current.length) segments.push(current.join(' '));
+  const polylines = segments.map((points) => `<polyline fill="none" stroke="#183c31" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${points}"/>`).join('');
+  const labelCount = Math.min(dates.length, 6);
+  const xLabels = Array.from({ length: labelCount }, (_, index) => {
+    const dayIndex = labelCount === 1 ? 0 : Math.round(index * (dates.length - 1) / (labelCount - 1));
+    return `<text x="${xFor(dayIndex).toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="10" fill="#85918a">${dayFormat.format(new Date(dates[dayIndex] + 'T12:00:00'))}</text>`;
+  }).join('');
+  const goalLine = goal !== undefined && goal <= max
+    ? `<line x1="${margin.left}" x2="${margin.left + plotWidth}" y1="${yFor(goal).toFixed(1)}" y2="${yFor(goal).toFixed(1)}" stroke="#bf7a16" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${margin.left + plotWidth}" y="${(yFor(goal) - 5).toFixed(1)}" text-anchor="end" font-size="10" fill="#bf7a16">Goal ${format(goal)} ${unit}</text>`
+    : '';
+  const baseline = `<line x1="${margin.left}" x2="${margin.left + plotWidth}" y1="${margin.top + plotHeight}" y2="${margin.top + plotHeight}" stroke="#dfe5dc"/>`;
+  return `<svg viewBox="0 0 ${width} ${height}" class="nutrition-trend" role="img" aria-label="${key} ${dates.length}-day trend">${ticks}${baseline}${polylines}${dots.join('')}${goalLine}${xLabels}<text x="${margin.left}" y="${margin.top - 6}" font-size="10" font-weight="700" fill="#85918a">Daily total (${unit})</text></svg>`;
+}
+
 function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean): string {
   const days = state.historyDays;
   if (!days) {
@@ -663,19 +720,11 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
   const trendEntry = trendKey ? NUTRIENT_REGISTRY.find((entry) => entry.key === trendKey) : undefined;
   const values = trendKey ? rows.map((row) => dayTotals(row)[trendKey]) : [];
   const goal = trendKey ? profile.targets[trendKey] : undefined;
-  const maximum = Math.max(1, ...values.filter((value): value is number => value !== undefined), goal ?? 0);
-  const points = values.map((value, index) => {
-    const x = values.length === 1 ? 50 : index / (values.length - 1) * 100;
-    const y = value === undefined ? 100 : 100 - value / maximum * 100;
-    return `${x},${y}`;
-  }).join(' ');
-  const goalLine = goal !== undefined ? `<line x1="0" x2="100" y1="${100 - goal / maximum * 100}" y2="${100 - goal / maximum * 100}" stroke="currentColor" stroke-dasharray="4 3" opacity=".5"/>` : '';
   const trendOptions = keys.map((key) => {
     const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
     return `<option value="${key}" ${key === trendKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
   }).join('');
-  const dayButtons = dates.map((date) => `<button type="button" class="button secondary history-day" data-action="history-day" data-date="${date}">${new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(date + 'T12:00:00'))}</button>`).join('');
-  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = effectiveClass(profile, key); const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select><svg viewBox="0 0 100 100" class="nutrition-trend" role="img" aria-label="${trendEntry.label} ${days}-day trend"><polyline fill="none" stroke="currentColor" stroke-width="3" points="${points}"/>${goalLine}</svg><div class="history-days">${dayButtons}</div>` : ''}</section>`;
+  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = effectiveClass(profile, key); const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select>${trendChartSvg(dates, values, goal, trendKey, trendEntry.unit)}` : ''}</section>`;
 }
 
 function renderSettings(lastSync: string | null, stale: boolean): string {
@@ -1851,14 +1900,6 @@ document.addEventListener('click', async (event) => {
       state.historyDays = 7; render(); return;
     } else if (action === 'history-30') {
       state.historyDays = 30; render(); return;
-    } else if (action === 'history-day') {
-      const date = button.dataset.date;
-      if (date && isValidIsoDate(date) && date <= today()) {
-        state.nutritionDate = date;
-        state.historyDays = undefined;
-        render();
-      }
-      return;
     } else if (action === 'toggle-archived') {
       state.showArchived = !state.showArchived; render(); return;
     } else if (action === 'restore-profile' && id) {

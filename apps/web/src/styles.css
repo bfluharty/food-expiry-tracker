@@ -400,11 +400,9 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .log-food-row:last-child { border: 1px solid #e3e7e0; }
 .log-food-row:hover { background: #f6f8f4; }
 .nutrition-history { margin-top: 14px; padding: 18px 20px 20px; }
-.history-days { display: flex; gap: 6px; overflow-x: auto; padding: 10px 0 2px; }
-.history-day { min-height: 34px; flex: 0 0 auto; padding: 0 8px; font-size: 10px; }
 .chip { min-height: 36px; border: 1px solid #dfe5dc; border-radius: 999px; background: #fff; color: #3b574a; padding: 0 12px; font-size: 12px; font-weight: 700; }
 .chip:hover { background: #f1f5ef; }
-.nutrition-trend { width: 100%; height: 180px; margin: 12px 0 4px; padding: 8px; border: 1px solid #edf0ea; border-radius: 10px; background: #fbfcf9; }
+.nutrition-trend { display: block; width: 100%; height: auto; aspect-ratio: 640 / 230; margin: 12px 0 4px; padding: 8px; border: 1px solid #edf0ea; border-radius: 10px; background: #fbfcf9; }
 .nutrition-label-heading > div { min-width: 0; }
 .nutrition-label-heading { display: flex; justify-content: space-between; gap: 12px; }
 .nutrition-label-heading .close-button { align-self: center; flex: none; }
