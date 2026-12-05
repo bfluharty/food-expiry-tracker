@@ -701,8 +701,10 @@ function trendChartSvg(dates: readonly string[], values: readonly (number | unde
     const dayIndex = everyDay ? index : Math.round(index * (dates.length - 1) / (labelCount - 1));
     return `<text x="${xFor(dayIndex).toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="10" fill="#85918a">${dayFormat.format(new Date(dates[dayIndex] + 'T12:00:00'))}</text>`;
   }).join('');
+  const goalY = yFor(goal ?? 0);
+  const goalLabelY = goal !== undefined && goalY - 6 < margin.top + 4 ? goalY + 12 : goalY - 6;
   const goalLine = goal !== undefined && goal <= max
-    ? `<line x1="${margin.left}" x2="${margin.left + plotWidth}" y1="${yFor(goal).toFixed(1)}" y2="${yFor(goal).toFixed(1)}" stroke="#bf7a16" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${margin.left + plotWidth}" y="${(yFor(goal) - 5).toFixed(1)}" text-anchor="end" font-size="10" fill="#bf7a16">Goal ${format(goal)} ${unit}</text>`
+    ? `<line x1="${margin.left}" x2="${margin.left + plotWidth}" y1="${goalY.toFixed(1)}" y2="${goalY.toFixed(1)}" stroke="#bf7a16" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${margin.left + 6}" y="${goalLabelY.toFixed(1)}" font-size="10" font-weight="700" fill="#bf7a16" style="paint-order:stroke" stroke="#fbfcf9" stroke-width="3">Goal ${format(goal)} ${unit}</text>`
     : '';
   const baseline = `<line x1="${margin.left}" x2="${margin.left + plotWidth}" y1="${margin.top + plotHeight}" y2="${margin.top + plotHeight}" stroke="#dfe5dc"/>`;
   return `<svg viewBox="0 0 ${width} ${height}" class="nutrition-trend" role="img" aria-label="${key} ${dates.length}-day trend">${ticks}${baseline}${polylines}${dots.join('')}${goalLine}${xLabels}<text x="${margin.left}" y="${margin.top - 6}" font-size="10" font-weight="700" fill="#85918a">Daily total (${unit})</text></svg>`;
