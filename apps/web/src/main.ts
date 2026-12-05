@@ -2766,7 +2766,6 @@ document.addEventListener('submit', async (event) => {
   if (event.target instanceof HTMLFormElement && event.target.id === 'nutrition-form') {
     event.preventDefault();
     try {
-      setBusy('Saving…');
       const form = event.target;
       const editorOrigin = nutritionEditorOrigin;
       nutritionEditorOrigin = undefined;
@@ -2777,6 +2776,8 @@ document.addEventListener('submit', async (event) => {
       if (editingCatalogFoodId && !catalogFood) throw new Error('The nutrition information for this food is no longer available.');
       const prior = existing?.nutrition ?? catalogFood?.nutrition ?? scannedNutrition;
       const nutrition = nutritionFromForm(form, prior);
+      const persists = Boolean(catalogFood || existing);
+      if (persists) setBusy('Saving…');
       if (catalogFood) {
         await repository.saveFood({ ...catalogFood, nutrition, updatedAt: new Date().toISOString() });
         scheduleSync();
@@ -2809,8 +2810,10 @@ document.addEventListener('submit', async (event) => {
         showItemDialog();
         pendingItemDraft = undefined;
       }
-      state.notice = 'Nutrition has been saved.';
-      syncAppNotice();
+      if (persists) {
+        state.notice = 'Nutrition has been saved.';
+        syncAppNotice();
+      }
     } catch (error) {
       showError(error);
     } finally {
