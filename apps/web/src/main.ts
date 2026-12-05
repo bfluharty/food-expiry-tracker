@@ -695,9 +695,10 @@ function trendChartSvg(dates: readonly string[], values: readonly (number | unde
   });
   if (current.length) segments.push(current.join(' '));
   const polylines = segments.map((points) => `<polyline fill="none" stroke="#183c31" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${points}"/>`).join('');
-  const labelCount = Math.min(dates.length, 6);
+  const everyDay = dates.length <= 10;
+  const labelCount = everyDay ? dates.length : 8;
   const xLabels = Array.from({ length: labelCount }, (_, index) => {
-    const dayIndex = labelCount === 1 ? 0 : Math.round(index * (dates.length - 1) / (labelCount - 1));
+    const dayIndex = everyDay ? index : Math.round(index * (dates.length - 1) / (labelCount - 1));
     return `<text x="${xFor(dayIndex).toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="10" fill="#85918a">${dayFormat.format(new Date(dates[dayIndex] + 'T12:00:00'))}</text>`;
   }).join('');
   const goalLine = goal !== undefined && goal <= max
