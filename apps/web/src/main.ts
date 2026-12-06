@@ -630,13 +630,13 @@ function renderNutrition(): string {
     const keys = group.keys.filter(tracked);
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
   }).join('');
-  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
   const renderEntryRow = (entry: LogEntry): string => {
     const isRecipe = Boolean(entry.recipeId);
     const recipe = isRecipe ? state.recipes.find((candidate) => candidate.id === entry.recipeId) : undefined;
     let copyDisabledReason = '';
     if (canCopyEntries && isRecipe && recipe && !recipe.deletedAt) {
-      const calc = recipePerServing(recipe, foodMap);
+      const calc = recipePerServing(recipe, foodMap, recipeMap);
       if (calc.unresolved.length > 0) copyDisabledReason = 'Waiting for ingredients to sync';
       else if (Object.keys(calc.perServing).length === 0) copyDisabledReason = 'Recipe has no usable nutrition';
     }
@@ -1351,9 +1351,9 @@ function renderLogRecipesBody(search: string): string {
   if (!matching.length) {
     return '<div id="log-recipe-results"><p class="empty-note">No matching recipes.</p></div>';
   }
-  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
   return `<div id="log-recipe-results">${matching.map((recipe) => {
-    const calc = recipePerServing(recipe, foodMap);
+    const calc = recipePerServing(recipe, foodMap, recipeMap);
     const meta = calc.unresolved.length > 0
       ? 'Waiting for ingredients'
       : calc.perServing.calories !== undefined
@@ -1450,8 +1450,8 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: numb
 function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date = state.nutritionDate): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
-  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
-  const calc = recipePerServing(recipe, foodMap);
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
+  const calc = recipePerServing(recipe, foodMap, recipeMap);
   const hasUnresolved = calc.unresolved.length > 0;
   const hasNutrition = !hasUnresolved && Object.keys(calc.perServing).length > 0;
   const canLog = !hasUnresolved && hasNutrition;
@@ -1500,10 +1500,15 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
     return;
   }
 
-  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
   const ingredientRows = recipe.ingredients.map((ingredient) => {
-    const food = foodMap.get(ingredient.foodId);
-    const name = food ? escapeHtml(food.name) : '<em class="muted">Food not synced yet</em>';
+    const food = ingredient.foodId ? foodMap.get(ingredient.foodId) : undefined;
+    const subRecipe = ingredient.recipeId ? recipeMap.get(ingredient.recipeId) : undefined;
+    const name = food
+      ? escapeHtml(food.name)
+      : subRecipe
+        ? `${escapeHtml(subRecipe.name)} <span class="recipe-badge">Recipe</span>`
+        : '<em class="muted">Ingredient not synced yet</em>';
     return `<div class="nutrition-row"><strong>${name}</strong><span>${ingredient.servings} serving${ingredient.servings === 1 ? '' : 's'}</span></div>`;
   }).join('');
 
@@ -1548,8 +1553,8 @@ function showRecipeNutritionDialog(recipeId: string): void {
   if (!dialog) return;
   const recipe = state.recipes.find((candidate) => candidate.id === recipeId);
   if (!recipe || recipe.deletedAt) throw new Error('This recipe no longer exists.');
-  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
-  const calc = recipePerServing(recipe, foodMap);
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
+  const calc = recipePerServing(recipe, foodMap, recipeMap);
   const rows = NUTRIENT_REGISTRY
     .filter((reg) => calc.perServing[reg.key] !== undefined)
     .map((reg) => {
@@ -1577,6 +1582,13 @@ function showRecipeNutritionDialog(recipeId: string): void {
   };
 }
 
+function recipeLookups(): { foods: Map<string, CatalogFood>; recipes: Map<string, Recipe> } {
+  return {
+    foods: new Map(state.foods.map((food) => [food.id, food])),
+    recipes: new Map(state.recipes.map((recipe) => [recipe.id, recipe]))
+  };
+}
+
 function recipePreviewHtml(): string {
   if (!recipeEditorState) return '';
   const parsedServings = Number(recipeEditorState.servings);
@@ -1594,7 +1606,8 @@ function recipePreviewHtml(): string {
   if (draft.ingredients.length === 0) {
     return '<p class="settings-copy">Enter valid ingredient servings to preview nutrition.</p>';
   }
-  const calc = recipePerServing(draft, new Map(state.foods.map((food) => [food.id, food])));
+  const { foods, recipes } = recipeLookups();
+  const calc = recipePerServing(draft, foods, recipes);
   if (calc.unresolved.length > 0) {
     return '<p class="settings-copy">Preview unavailable: some ingredients are not synced locally yet.</p>';
   }
@@ -1612,15 +1625,19 @@ function recipePreviewHtml(): string {
 function showRecipeEditor(): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog || !recipeEditorState) return;
-  const foodMap = new Map(state.foods.map((food) => [food.id, food]));
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
   const isEditing = Boolean(recipeEditorState.recipeId);
   const ingredientsHtml = recipeEditorState.ingredients.length
     ? recipeEditorState.ingredients.map((ing, index) => {
-        const food = foodMap.get(ing.foodId);
+        const food = ing.foodId ? foodMap.get(ing.foodId) : undefined;
+        const subRecipe = ing.recipeId ? recipeMap.get(ing.recipeId) : undefined;
+        const label = food ? escapeHtml(food.name) : subRecipe ? escapeHtml(subRecipe.name) : '';
+        const badge = ing.recipeId ? ' <span class="recipe-badge">Recipe</span>' : '';
+        const nameHtml = label ? `${label}${badge}` : '<em class="muted">Ingredient not synced yet</em>';
         return `
           <div class="recipe-ingredient-row" data-index="${index}">
-            <span class="recipe-ingredient-name">${food ? escapeHtml(food.name) : '<em class="muted">Food not synced yet</em>'}</span>
-            <input class="text-field recipe-ingredient-servings" type="number" min="0.001" max="1000" step="any" data-ingredient-index="${index}" value="${ing.servings}" aria-label="Servings for ${food ? escapeHtml(food.name) : 'ingredient'}" required />
+            <span class="recipe-ingredient-name">${nameHtml}</span>
+            <input class="text-field recipe-ingredient-servings" type="number" min="0.001" max="1000" step="any" data-ingredient-index="${index}" value="${ing.servings}" aria-label="Servings for ${label ? label : 'ingredient'}" required />
             <button type="button" class="mini-button delete" data-action="remove-recipe-ingredient" data-index="${index}" aria-label="Remove ingredient">×</button>
           </div>`;
       }).join('')
@@ -1650,12 +1667,44 @@ function showRecipeEditor(): void {
   openDialog(dialog);
 }
 
+function recipeWouldCycle(recipeId: string, ingredients: RecipeIngredient[]): boolean {
+  const edges = new Map<string, string[]>();
+  for (const recipe of state.recipes) {
+    if (recipe.deletedAt) continue;
+    edges.set(recipe.id, recipe.id === recipeId
+      ? []
+      : recipe.ingredients.flatMap((ingredient) => (ingredient.recipeId ? [ingredient.recipeId] : [])));
+  }
+  edges.set(recipeId, ingredients.flatMap((ingredient) => (ingredient.recipeId ? [ingredient.recipeId] : [])));
+  const visited = new Set<string>();
+  const stack = [...(edges.get(recipeId) ?? [])];
+  while (stack.length) {
+    const current = stack.pop()!;
+    if (current === recipeId) return true;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    stack.push(...(edges.get(current) ?? []));
+  }
+  return false;
+}
+
 function renderIngredientPickerResults(search: string): string {
   const needle = search.trim().toLowerCase();
-  const foods = state.foods.filter((food) => !food.deletedAt && (!needle || food.name.toLowerCase().includes(needle)));
-  return foods.length
-    ? foods.map((food) => `<button type="button" class="nutrition-row log-food-row" data-action="recipe-pick-ingredient" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><span>${escapeHtml(food.category ?? 'Catalog food')} →</span></button>`).join('')
-    : '<p class="empty-note">No matching catalog foods.</p>';
+  const matches = (name: string) => !needle || name.toLowerCase().includes(needle);
+  const foods = state.foods.filter((food) => !food.deletedAt && matches(food.name));
+  const recipes = state.recipes.filter(
+    (recipe) => !recipe.deletedAt && recipe.id !== recipeEditorState?.recipeId && matches(recipe.name)
+  );
+  if (!foods.length && !recipes.length) {
+    return '<p class="empty-note">No matching foods or recipes.</p>';
+  }
+  const foodRows = foods.map((food) =>
+    `<button type="button" class="nutrition-row log-food-row" data-action="recipe-pick-ingredient" data-kind="food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><span>${escapeHtml(food.category ?? 'Catalog food')} →</span></button>`
+  );
+  const recipeRows = recipes.map((recipe) =>
+    `<button type="button" class="nutrition-row log-food-row" data-action="recipe-pick-ingredient" data-kind="recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)}</strong><span>Recipe · ${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} →</span></button>`
+  );
+  return [...foodRows, ...recipeRows].join('');
 }
 
 function showRecipeIngredientPicker(search = '', message = ''): void {
@@ -1666,7 +1715,7 @@ function showRecipeIngredientPicker(search = '', message = ''): void {
       <div class="dialog-heading"><div><p class="eyebrow">ADD INGREDIENT</p><h2>Choose from your catalog</h2></div><button type="button" class="close-button" data-action="back-to-recipe-editor">×</button></div>
       ${message ? `<div class="notice error" role="alert">${escapeHtml(message)}</div>` : ''}
       <label class="field-label" for="recipe-ingredient-search">Search catalog</label>
-      <input id="recipe-ingredient-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search food name" />
+      <input id="recipe-ingredient-search" class="text-field" type="search" value="${escapeHtml(search)}" placeholder="Search foods or recipes" />
       <div id="recipe-ingredient-results">${renderIngredientPickerResults(search)}</div>
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="back-to-recipe-editor">Back</button></div>
     </section>`;
@@ -2042,7 +2091,11 @@ document.addEventListener('click', async (event) => {
     } else if (action === 'delete-recipe' && id) {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
       if (!recipe) return;
-      if (!window.confirm(`Delete recipe "${recipe.name}"? Past log entries will not be affected.`)) return;
+      const usedBy = state.recipes.filter((r) => !r.deletedAt && r.id !== recipe.id && r.ingredients.some((ingredient) => ingredient.recipeId === recipe.id));
+      const recipeNote = usedBy.length
+        ? ` ${usedBy.length} recipe${usedBy.length === 1 ? '' : 's'} use${usedBy.length === 1 ? 's' : ''} it as an ingredient (${usedBy.map((r) => r.name).join(', ')}); they will keep working.`
+        : '';
+      if (!window.confirm(`Delete recipe "${recipe.name}"? Past log entries will not be affected.${recipeNote}`)) return;
       setBusy('Deleting…');
       const now = new Date().toISOString();
       await repository.saveRecipe({ ...recipe, deletedAt: now, updatedAt: now });
@@ -2084,12 +2137,14 @@ document.addEventListener('click', async (event) => {
       showRecipeIngredientPicker(); return;
     } else if (action === 'recipe-pick-ingredient' && id) {
       if (!recipeEditorState) return;
-      if (recipeEditorState.ingredients.some((ing) => ing.foodId === id)) {
+      const isRecipe = button.dataset.kind === 'recipe';
+      const ingredientId = isRecipe ? { recipeId: id } : { foodId: id };
+      if (recipeEditorState.ingredients.some((ing) => (isRecipe ? ing.recipeId : ing.foodId) === id)) {
         const currentSearch = document.querySelector<HTMLInputElement>('#recipe-ingredient-search')?.value ?? '';
         showRecipeIngredientPicker(currentSearch, 'Already in this recipe; edit its servings.');
         return;
       }
-      recipeEditorState.ingredients.push({ foodId: id, servings: 1 });
+      recipeEditorState.ingredients.push({ ...ingredientId, servings: 1 });
       showRecipeEditor(); return;
     } else if (action === 'remove-recipe-ingredient') {
       if (!recipeEditorState) return;
@@ -2144,7 +2199,8 @@ document.addEventListener('click', async (event) => {
       if (entry.recipeId) {
         const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId);
         if (recipe && !recipe.deletedAt) {
-          const calc = recipePerServing(recipe, new Map(state.foods.map((f) => [f.id, f])));
+          const { foods, recipes } = recipeLookups();
+          const calc = recipePerServing(recipe, foods, recipes);
           if (calc.unresolved.length > 0) throw new Error('Waiting for ingredients to sync.');
           if (Object.keys(calc.perServing).length === 0) throw new Error('This recipe has no usable nutrition data.');
           await repository.saveLogEntry({
@@ -2626,7 +2682,8 @@ document.addEventListener('submit', async (event) => {
         if (!date || date > today()) throw new Error('Choose a valid past or present date.');
         const entries = await repository.listLogEntries(state.profile!.id, date);
         if (entries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
-        const calc = recipePerServing(recipe, new Map(state.foods.map((food) => [food.id, food])));
+        const { foods, recipes } = recipeLookups();
+        const calc = recipePerServing(recipe, foods, recipes);
         if (calc.unresolved.length > 0) throw new Error('Waiting for ingredients to sync.');
         if (Object.keys(calc.perServing).length === 0) throw new Error('This recipe has no usable nutrition data.');
         const now = new Date().toISOString();
@@ -2695,8 +2752,16 @@ document.addEventListener('submit', async (event) => {
         if (!Number.isFinite(ing.servings) || ing.servings <= 0 || ing.servings > 1000 || Number(ing.servings.toFixed(5)) !== ing.servings) {
           throw new Error('Ingredient servings must be between 0.001 and 1000 with at most five decimals.');
         }
-        return { foodId: ing.foodId, servings: ing.servings };
+        if ((ing.foodId === undefined) === (ing.recipeId === undefined)) {
+          throw new Error('Each ingredient must be a food or a recipe.');
+        }
+        return ing.recipeId !== undefined
+          ? { recipeId: ing.recipeId, servings: ing.servings }
+          : { foodId: ing.foodId!, servings: ing.servings };
       });
+      if (recipeEditorState.recipeId && recipeWouldCycle(recipeEditorState.recipeId, ingredients)) {
+        throw new Error('A recipe cannot contain itself, even through other recipes.');
+      }
       const existing = recipeEditorState.recipeId ? state.recipes.find((r) => r.id === recipeEditorState!.recipeId) : undefined;
       const now = new Date().toISOString();
       const recipe: Recipe = {

@@ -56,6 +56,16 @@ const baseRecipe: Recipe = {
   updatedAt: now
 };
 
+const subRecipeId = '550e8400-e29b-41d4-a716-446655440006';
+const subRecipe: Recipe = {
+  id: subRecipeId,
+  name: 'Oat blend',
+  servings: 1,
+  ingredients: [{ foodId: foodId1, servings: 2 }],
+  createdAt: now,
+  updatedAt: now
+};
+
 describe('recipes core', () => {
   it('computes per-serving nutrition, partial metadata, and omits unknown nutrients', () => {
     const foods = new Map<string, CatalogFood>([[foodId1, oats], [foodId2, milk]]);
@@ -103,6 +113,63 @@ describe('recipes core', () => {
     expect(result.unresolved).toEqual([foodId2]);
     expect(result.perServing).toEqual({});
     expect(result.partial).toEqual([]);
+  });
+
+  it('computes per-serving nutrition through nested recipe ingredients', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, oats], [foodId2, milk]]);
+    const recipes = new Map<string, Recipe>([[subRecipeId, subRecipe]]);
+    const recipe: Recipe = {
+      id: recipeId,
+      name: 'Breakfast bowl',
+      servings: 2,
+      ingredients: [
+        { recipeId: subRecipeId, servings: 1 },
+        { foodId: foodId2, servings: 1 }
+      ],
+      createdAt: now,
+      updatedAt: now
+    };
+    const result = recipePerServing(recipe, foods, recipes);
+    expect(result.unresolved).toEqual([]);
+    // subRecipe per serving: oats 2 servings -> calories 300, protein 10, fiber 8
+    // parent: (300 * 1 + 120 * 1) / 2 = 210 calories; protein (10 + 8) / 2 = 9; calcium 150
+    expect(result.perServing.calories).toBe(210);
+    expect(result.perServing.protein).toBe(9);
+    expect(result.perServing.calcium).toBe(150);
+    expect(result.perServing.fiber).toBe(4);
+    expect(result.partial).toEqual(['fiber', 'calcium']);
+  });
+
+  it('propagates unresolved ingredients from nested recipes', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, oats]]);
+    const recipes = new Map<string, Recipe>([[subRecipeId, subRecipe]]);
+    const recipe: Recipe = {
+      ...baseRecipe,
+      ingredients: [{ recipeId: subRecipeId, servings: 1 }, { foodId: foodId2, servings: 1 }]
+    };
+    const result = recipePerServing(recipe, foods, recipes);
+    expect(result.unresolved).toEqual([foodId2]);
+    expect(result.perServing).toEqual({});
+  });
+
+  it('reports recipe cycles as unresolved instead of recursing forever', () => {
+    const foods = new Map<string, CatalogFood>([[foodId1, oats]]);
+    const cyclic: Recipe = {
+      id: recipeId,
+      name: 'Loop',
+      servings: 1,
+      ingredients: [{ recipeId: subRecipeId, servings: 1 }],
+      createdAt: now,
+      updatedAt: now
+    };
+    const loopingSub: Recipe = {
+      ...subRecipe,
+      ingredients: [{ recipeId: recipeId, servings: 1 }]
+    };
+    const recipes = new Map<string, Recipe>([[subRecipeId, loopingSub]]);
+    const result = recipePerServing(cyclic, foods, recipes);
+    expect(result.unresolved).toEqual([recipeId]);
+    expect(result.perServing).toEqual({});
   });
 
   it('computes recipeLogTotals and scales recipe entry totals', () => {
@@ -168,6 +235,38 @@ describe('recipe and log entry sync validation', () => {
       ...baseRecipe,
       ingredients: [{ foodId: foodId1, servings: 0.123456 }]
     })).toMatch(/servings/i);
+  });
+
+  it('accepts recipe ingredients and rejects ambiguous or repeated ingredient ids', () => {
+    const check = (recipe: unknown) =>
+      nutritionSyncRequestError({
+        cursors: {},
+        pullLogsFor: [],
+        changes: { profiles: [], foods: [], logs: [], recipes: [recipe as Recipe] }
+      });
+
+    expect(check({
+      ...baseRecipe,
+      ingredients: [{ recipeId: subRecipeId, servings: 1 }]
+    })).toBeUndefined();
+
+    expect(check({
+      ...baseRecipe,
+      ingredients: [{ foodId: foodId1, recipeId: subRecipeId, servings: 1 }]
+    })).toMatch(/foodId or recipeId/i);
+
+    expect(check({
+      ...baseRecipe,
+      ingredients: [{ servings: 1 }]
+    })).toMatch(/foodId or recipeId/i);
+
+    expect(check({
+      ...baseRecipe,
+      ingredients: [
+        { foodId: foodId1, servings: 1 },
+        { recipeId: foodId1, servings: 1 }
+      ]
+    })).toMatch(/repeated/i);
   });
 
   it('enforces exactly one of foodId or recipeId on log entries and validates partial keys', () => {

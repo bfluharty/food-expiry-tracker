@@ -15,10 +15,10 @@ Recipes never touch the pantry or its quantities.
 
 ## 2. Non-goals (do not build)
 
-- Recipes inside recipes (no nesting).
+- Recipes inside recipes deeper than the implementation supports: nesting is allowed (see section 4.1), but cycles are rejected.
 - Skipping or swapping ingredients at log time (edit the recipe, or make a variant).
 - Per-profile recipes: recipes are household-wide, like the catalog.
-- Instructions, steps, photos, tags, or ingredient units other than servings of a catalog food.
+- Instructions, steps, photos, tags, or ingredient units other than servings of a catalog food or recipe.
 - Any link between recipes and pantry items.
 - Creating catalog foods inside the recipe editor beyond whatever the existing catalog flow already provides.
 
@@ -26,7 +26,7 @@ Recipes never touch the pantry or its quantities.
 
 | Topic | Decision |
 |---|---|
-| Ingredients | Catalog foods only, each with a number of servings of that food |
+| Ingredients | Catalog foods or other recipes, each with a number of servings of that food/recipe |
 | Recipe yield | The recipe declares how many servings it makes; logging takes a number of servings of the recipe |
 | Calculation | Per recipe serving = sum over ingredients of (food per-serving nutrition x ingredient servings) divided by recipe servings |
 | History | Log entries snapshot totals at logging time; later recipe or food edits never change past entries |
@@ -48,19 +48,20 @@ interface Recipe {
   id: string;                       // UUID
   name: string;                     // 1-80 chars, unique case-insensitively among non-deleted recipes
   servings: number;                 // what the recipe makes: > 0, <= 100, at most 5 decimals
-  ingredients: RecipeIngredient[];  // 1 to 30 entries, no repeated foodId
+  ingredients: RecipeIngredient[];  // 1 to 30 entries, no repeated ingredient id
   createdAt: string;                // ISO
   updatedAt: string;                // ISO, last-write-wins
   deletedAt?: string;               // tombstone
 }
 
 interface RecipeIngredient {
-  foodId: string;                   // catalog food id
-  servings: number;                 // > 0, <= 1000, at most 5 decimals
+  foodId?: string;                  // catalog food id
+  recipeId?: string;                // recipe id; exactly one of foodId/recipeId is present
+  servings: number;                 // > 0, <= 1000, at most 5 decimals; for recipeId, servings of that recipe
 }
 ```
 
-Catalog foods can be soft-deleted, but the record (including nutrition) is retained, so ingredient references never dangle. A reference may be temporarily unresolvable on a device that has not yet synced that food (see section 7).
+Catalog foods and recipes can be soft-deleted, but the records (including nutrition and ingredients) are retained, so ingredient references never dangle. A reference may be temporarily unresolvable on a device that has not yet synced that food or recipe (see section 7). Recipe cycles are rejected on save and treated as unresolved during calculation.
 
 ### 4.2 Log entry additions
 
@@ -81,21 +82,21 @@ interface LogEntry {
 ## 5. Calculation (`packages/core`, pure and unit-tested)
 
 ```ts
-recipePerServing(recipe, foodsById): {
+recipePerServing(recipe, foodsById, recipesById?): {
   perServing: Partial<Record<NutrientKey, number>>;
   partial: NutrientKey[];
-  unresolved: string[];            // foodIds not present locally
+  unresolved: string[];            // food/recipe ids not present locally, or cycle members
 }
 ```
 
 For each nutrient key in the registry:
 
-1. Over the ingredients whose food reports that key, sum `food.nutrition.perServing[key] x ingredient.servings`.
+1. Over the ingredients that report that key, sum `per-serving value x ingredient servings`. A food ingredient's per-serving value is `food.nutrition.perServing[key]`; a recipe ingredient's is the sub-recipe's computed `perServing[key]` (computed recursively).
 2. If **no** ingredient reports the key, the key is unknown for the recipe and is omitted (never 0).
-3. If **some but not all** ingredients report it, the sum is still used but the key is added to `partial`.
+3. If **some but not all** ingredients report it, or a reporting sub-recipe marks the key `partial`, the sum is still used but the key is added to `partial`.
 4. Divide each sum by `recipe.servings` and round to 3 decimals.
 
-If any ingredient is unresolved, the result is not usable: return it with `unresolved` filled and the UI blocks logging (section 6.3). A recipe whose `perServing` is empty cannot be logged.
+If any ingredient is unresolved (missing food/recipe, or a cycle), the result is not usable: return it with `unresolved` filled and the UI blocks logging (section 6.3). A recipe whose `perServing` is empty cannot be logged.
 
 When a recipe entry is logged, `totals = recipePerServing.perServing x servingsLogged` (rounded to 3 decimals) and `partial = recipePerServing.partial`.
 
@@ -114,10 +115,10 @@ When a recipe entry is logged, `totals = recipePerServing.perServing x servingsL
 Opened from **+ Add recipe** or **Edit**:
 
 - Fields: name, **Makes (servings)**, and an ingredient list.
-- **Add ingredient** opens the same catalog search used by the Foods tab; choosing a food adds a row with a servings input (decimal, default 1). Adding a food already in the recipe is blocked with a message ("Already in this recipe; edit its servings").
-- Rows can be edited or removed.
+- **Add ingredient** opens a search listing both catalog foods and other recipes (the recipe being edited is excluded); choosing one adds a row with a servings input (decimal, default 1). For a recipe ingredient, servings means servings of that recipe. Adding an item already in the recipe is blocked with a message ("Already in this recipe; edit its servings").
+- Rows can be edited or removed. Ingredient rows show a "Recipe" badge for recipe ingredients.
 - A live preview shows per-serving calories, protein, carbs and fat.
-- Save validates: name present and unique, servings valid, 1 to 30 ingredients with valid amounts. Saving bumps `updatedAt` and sets `syncPending`.
+- Save validates: name present and unique, servings valid, 1 to 30 ingredients with valid amounts, each ingredient referencing exactly one food or recipe, and no recipe cycles (direct or transitive). Saving bumps `updatedAt` and sets `syncPending`.
 - Editing a recipe affects future logs only.
 
 ### 6.3 Logging a recipe
@@ -137,10 +138,10 @@ Add a `recipes` object store (keyPath `id`, index on lower-cased `name`) by bump
 
 One shared view, opened by tapping a recipe entry and by the **View recipe** link in the logging flow.
 
-- Shows the recipe name, "Makes N servings", and the ingredient list with each ingredient's food name and servings (resolved from the catalog by `foodId`). When opened from an entry it also shows the entry's logged servings.
+- Shows the recipe name, "Makes N servings", and the ingredient list with each ingredient's name and servings (foods resolved from the catalog by `foodId`, recipes by `recipeId`, badged "Recipe"). When opened from an entry it also shows the entry's logged servings.
 - Offers an **Edit recipe** action that opens the recipe editor (6.2).
 - Entries do not store ingredients, so the list shows the recipe **as it is now**; if the recipe was edited after the entry was logged, the ingredients may differ from what was eaten. The entry's nutrient totals are unaffected.
-- An ingredient whose food is not yet synced shows a placeholder ("Food not synced yet") instead of a name.
+- An ingredient whose food or recipe is not yet synced shows a placeholder ("Ingredient not synced yet") instead of a name.
 - If the recipe has been deleted, an entry's details show the saved name, servings and nutrient snapshot with a note that the recipe no longer exists, and no **Edit recipe** action.
 - This view contains no servings editing or delete; those are separate entry actions (6.3).
 
@@ -157,9 +158,9 @@ One shared view, opened by tapping a recipe entry and by the **View recipe** lin
 - Add a `recipes` record type to the existing `/nutrition-sync` route with its own cursor, always pulled by every device (like the catalog), at most 100 changes per request and paged pulls like the other types.
 - Storage: items in `NutritionDataV1` with `pk = RECIPE`, `sk = <recipeId>`; the existing `ByUpdated` index covers incremental pulls. Tombstones use the same 90-day `expiresAt` TTL as other tombstoned records.
 - Conflict policy: last-write-wins per recipe on `updatedAt` (the whole recipe record). Document in the README that concurrent edits to one recipe on two devices keep the later edit.
-- Validation (extend the existing nutrition validation): recipe id format, name length, servings ranges, 1 to 30 ingredients, no repeated `foodId`, amounts and decimals within limits, serialized record <= 4 KB; log entries must have exactly one of `foodId` or `recipeId`, and `partial` (if present) must contain only registry keys.
+- Validation (extend the existing nutrition validation): recipe id format, name length, servings ranges, 1 to 30 ingredients, each ingredient with exactly one of `foodId`/`recipeId` and no repeated ingredient id, amounts and decimals within limits, serialized record <= 4 KB; log entries must have exactly one of `foodId` or `recipeId`, and `partial` (if present) must contain only registry keys.
 - Capacity: a few dozen small records. No change to the capacity plan; do re-check that nothing in the plan is exceeded.
-- Ingredient references are resolved on the client. When a recipe arrives before a food it references, the recipe is stored and `unresolved` is reported until the food syncs; nothing is dropped.
+- Ingredient references are resolved on the client. When a recipe arrives before a food or sub-recipe it references, the recipe is stored and `unresolved` is reported until the reference syncs; nothing is dropped.
 
 ## 8. Edge cases
 
@@ -173,6 +174,8 @@ One shared view, opened by tapping a recipe entry and by the **View recipe** lin
 | Recipe deleted | Tombstone; past entries keep their name snapshot and totals |
 | Duplicate recipe name | Rejected on save |
 | Same food added twice | Blocked; user edits the existing row |
+| Recipe used as an ingredient | Allowed; its `servings` count servings of that recipe; deleting it warns that dependent recipes keep working |
+| Recipe cycle (direct or through other recipes) | Rejected on save; if one arises anyway (e.g. sync conflict), it counts as unresolved and blocks logging |
 | Recipe yield or ingredient amount zero or negative | Rejected in the UI and by validation |
 | Recipe with no usable nutrition | Savable, not loggable |
 | Two devices edit one recipe | Last write wins for the whole recipe |
@@ -188,8 +191,8 @@ One shared view, opened by tapping a recipe entry and by the **View recipe** lin
 
 Vitest, core logic without a browser or AWS emulator:
 
-- `recipePerServing`: sums and division by yield, fractional servings, partial detection, unknown vs zero, unresolved ingredients, rounding.
-- Recipe validation: names, uniqueness, ingredient limits, duplicate foods, amount and decimal ranges, size limit.
+- `recipePerServing`: sums and division by yield, fractional servings, partial detection, unknown vs zero, unresolved ingredients, rounding, nested recipe ingredients, unresolved propagation from sub-recipes, and cycle handling.
+- Recipe validation: names, uniqueness, ingredient limits, exactly-one-of `foodId`/`recipeId`, duplicate ingredient ids, amount and decimal ranges, size limit.
 - Log entry validation for the new shape (exactly one of `foodId` and `recipeId`, `partial` keys) and that existing entries still validate.
 - Recipe entry creation and servings-edit scaling.
 - Copy: food entry copy unchanged; recipe entry copy uses the current recipe, keeps servings, dates to today, gets a new id and leaves the original untouched; deleted-recipe fallback copies the snapshot; exactly-one-of rule holds on copies; copy is blocked for unresolved ingredients.

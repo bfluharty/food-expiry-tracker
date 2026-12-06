@@ -144,7 +144,8 @@ export interface LogEntry {
 }
 
 export interface RecipeIngredient {
-  foodId: string;
+  foodId?: string;
+  recipeId?: string;
   servings: number;
 }
 

@@ -66,9 +66,14 @@ function recipeError(value: unknown): string | undefined {
   if (!Array.isArray(recipe.ingredients) || recipe.ingredients.length < 1 || recipe.ingredients.length > 30) return 'must have 1–30 ingredients';
   const foodIds = new Set<string>();
   for (const ingredient of recipe.ingredients) {
-    if (!ingredient || typeof ingredient !== 'object' || !validId(ingredient.foodId)) return 'has ingredient with invalid foodId';
-    if (foodIds.has(ingredient.foodId)) return 'has repeated ingredient foodId';
-    foodIds.add(ingredient.foodId);
+    if (!ingredient || typeof ingredient !== 'object') return 'has invalid ingredient';
+    const hasFoodId = ingredient.foodId !== undefined;
+    const hasRecipeId = ingredient.recipeId !== undefined;
+    if (hasFoodId === hasRecipeId) return 'has ingredient with invalid foodId or recipeId';
+    const ingredientId = (hasFoodId ? ingredient.foodId : ingredient.recipeId) as string;
+    if (!validId(ingredientId)) return 'has ingredient with invalid foodId or recipeId';
+    if (foodIds.has(ingredientId)) return 'has repeated ingredient id';
+    foodIds.add(ingredientId);
     if (typeof ingredient.servings !== 'number' || !Number.isFinite(ingredient.servings) || ingredient.servings <= 0 || ingredient.servings > 1000 || Number(ingredient.servings.toFixed(5)) !== ingredient.servings) return 'has ingredient with invalid servings';
   }
   if (!timestamp(recipe.createdAt) || !timestamp(recipe.updatedAt) || (recipe.deletedAt && !timestamp(recipe.deletedAt))) return 'has invalid timestamps';
