@@ -757,22 +757,24 @@ function renderNutrition(): string {
     label,
     unit: NUTRIENT_REGISTRY.find((entry) => entry.key === key)!.unit
   }));
-  const mealMacroText = (mealEntries: LogEntry[]): string => {
+  const mealMacroText = (mealEntries: LogEntry[], singleLine = false): string => {
     const totals = dayTotals(mealEntries);
     const line = (defs: typeof macroDefs): string => defs.map(({ key, label, unit }) => {
       const value = totals[key];
       return `${label} ${value === undefined ? '—' : `${formatNutrientValue(key, value)} ${unit}`}`;
     }).join(' · ');
+    if (singleLine) return line(macroDefs);
     return `<span class="meal-totals-line">${line(macroDefs.slice(0, 2))}</span><span class="meal-totals-line">${line(macroDefs.slice(2))}</span>`;
   };
   const renderMealGroup = (meal: LogMeal | 'uncategorized', label: string, showMacros = true): string => {
     const mealEntries = entriesForMeal(state.nutritionDate, meal);
     const copyReasons = [...new Set(mealEntries.map(copyDisabledReasonFor).filter(Boolean))];
     const copyReason = copyReasons.join('; ');
-    const copyMealButton = canCopyEntries && meal !== 'uncategorized' && mealEntries.length
+    const canCopyMeal = Boolean(canCopyEntries && meal !== 'uncategorized' && mealEntries.length);
+    const copyMealButton = canCopyMeal
       ? `<button class="text-button" data-action="copy-meal" data-id="${meal}"${copyReason ? ` disabled title="${escapeHtml(copyReason)}"` : ''}>Copy meal</button>`
       : '';
-    return `<section class="meal-group"><div class="meal-group-header"><div><h3>${escapeHtml(label)}</h3>${showMacros ? `<p class="meal-totals">${mealMacroText(mealEntries)}</p>` : ''}</div>${copyMealButton}</div>${mealEntries.length ? `<div class="meal-entry-list">${mealEntries.map(renderEntryRow).join('')}</div>` : '<p class="empty-note">No entries.</p>'}</section>`;
+    return `<section class="meal-group"><div class="meal-group-header"><div><h3>${escapeHtml(label)}</h3>${showMacros ? `<p class="meal-totals">${mealMacroText(mealEntries, !canCopyMeal)}</p>` : ''}</div>${copyMealButton}</div>${mealEntries.length ? `<div class="meal-entry-list">${mealEntries.map(renderEntryRow).join('')}</div>` : '<p class="empty-note">No entries.</p>'}</section>`;
   };
   const hasUncategorized = entries.some((entry) => entryMeal(entry) === 'uncategorized');
   const mealGroups = [
