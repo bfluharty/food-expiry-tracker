@@ -14,6 +14,15 @@ describe('nutrition sync validation', () => {
     expect(nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { foods: [], logs: [], profiles: [{ id, name: 'Alex', targets: {}, monitored: ['notANutrient'], createdAt: now, updatedAt: now }] } })).toMatch(/invalid monitored/i);
   });
 
+  it('accepts known log meals and rejects unknown ones', () => {
+    const log = { id, profileId: id, foodId: id, foodName: 'Food', date: '2020-01-01', servings: 1, totals: {}, loggedAt: now, updatedAt: now };
+    const check = (meal: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [], foods: [], logs: [{ ...log, meal }] } });
+    expect(check('breakfast')).toBeUndefined();
+    expect(check('supplement')).toBeUndefined();
+    expect(check(undefined)).toBeUndefined();
+    expect(check('brunch')).toMatch(/invalid meal/i);
+  });
+
   it('accepts per-profile tracking overrides and rejects malformed ones', () => {
     const base = { id, name: 'Alex', targets: { caffeine: 400 }, monitored: [], createdAt: now, updatedAt: now };
     const check = (tracking: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [{ ...base, tracking }], foods: [], logs: [] } });

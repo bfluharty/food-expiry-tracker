@@ -126,6 +126,16 @@ export interface Profile {
   syncPending?: boolean;
 }
 
+export const LOG_MEALS = ['breakfast', 'lunch', 'dinner', 'snack', 'supplement'] as const;
+export type LogMeal = typeof LOG_MEALS[number];
+export const LOG_MEAL_LABELS: Record<LogMeal, string> = {
+  breakfast: 'Breakfast',
+  lunch: 'Lunch',
+  dinner: 'Dinner',
+  snack: 'Snack',
+  supplement: 'Supplements'
+};
+
 export interface LogEntry {
   id: string;
   profileId: string;
@@ -134,6 +144,7 @@ export interface LogEntry {
   recipeId?: string;
   foodName: string;
   servings: number;
+  meal?: LogMeal;
   totals: Partial<Record<NutrientKey, number>>;
   partial?: NutrientKey[];
   loggedAt: string;

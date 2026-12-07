@@ -29,6 +29,8 @@ import {
   recipePerServing,
   recipeLogTotals,
   scaleUsdaPer100g,
+  LOG_MEALS,
+  LOG_MEAL_LABELS,
   findUsdaCatalogDuplicate,
   type UsdaPortion,
   type FoodItem,
@@ -39,7 +41,7 @@ import {
   type NutrientKey,
   type Recipe,
   type RecipeIngredient
-  , type Profile, type LogEntry, type CatalogFood
+  , type Profile, type LogEntry, type LogMeal, type CatalogFood
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
 import { openBarcodeScanner } from './scanner.js';
@@ -260,7 +262,7 @@ const state: {
 let workerRegistration: ServiceWorkerRegistration | undefined;
 let reloadAfterUpdate = false;
 let editingCatalogFoodId: string | undefined;
-let logDialogContext: { foodId?: string; recipeId?: string; servings: string; date: string; entryId?: string } | undefined;
+let logDialogContext: { foodId?: string; recipeId?: string; servings: string; date: string; entryId?: string; meal?: LogMeal } | undefined;
 let logDialogTab: 'foods' | 'recipes' = 'foods';
 let logFoodSortKey: NutrientKey | undefined;
 let logFoodSortOpen = false;
@@ -297,6 +299,99 @@ function today(): string {
   }).formatToParts(new Date());
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((value) => value.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+function parseLogMeal(value: string | undefined): LogMeal | undefined {
+  return value && LOG_MEALS.includes(value as LogMeal) ? value as LogMeal : undefined;
+}
+
+function logMealSelectHtml(selected: LogMeal | '' = '', mode: 'required' | 'optional' | 'classified' = 'required'): string {
+  const emptyLabel = mode === 'required' ? 'Select meal' : mode === 'optional' ? 'Uncategorized' : undefined;
+  const emptyOption = emptyLabel ? `<option value="" ${selected === '' ? 'selected' : ''}>${emptyLabel}</option>` : '';
+  const options = LOG_MEALS.map((meal) => `<option value="${meal}" ${selected === meal ? 'selected' : ''}>${LOG_MEAL_LABELS[meal]}</option>`).join('');
+  return `<label class="field-label" for="log-meal">Meal</label><select id="log-meal" class="text-field"${mode === 'required' ? ' required' : ''}>${emptyOption}${options}</select>`;
+}
+
+function entryMeal(entry: LogEntry): LogMeal | 'uncategorized' {
+  return entry.meal && LOG_MEALS.includes(entry.meal) ? entry.meal : 'uncategorized';
+}
+
+function entriesForMeal(date: string, meal: LogMeal | 'uncategorized'): LogEntry[] {
+  return state.entries.filter((entry) => entry.date === date
+    && !entry.deletedAt
+    && entryMeal(entry) === meal);
+}
+
+function copiedLogEntry(entry: LogEntry, targetDate: string, now: string): LogEntry {
+  if (!Number.isFinite(entry.servings) || entry.servings <= 0 || entry.servings > 100
+    || Number(entry.servings.toFixed(5)) !== entry.servings) {
+    throw new Error('This entry has an invalid number of servings and cannot be copied.');
+  }
+  const meal = entry.meal ? { meal: entry.meal } : {};
+  if (entry.recipeId) {
+    const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId);
+    if (recipe && !recipe.deletedAt) {
+      const { foods, recipes } = recipeLookups();
+      const calc = recipePerServing(recipe, foods, recipes);
+      if (calc.unresolved.length > 0) throw new Error('Waiting for ingredients to sync.');
+      if (Object.keys(calc.perServing).length === 0) throw new Error('This recipe has no usable nutrition data.');
+      return {
+        id: crypto.randomUUID(),
+        profileId: state.profile!.id,
+        date: targetDate,
+        recipeId: recipe.id,
+        foodName: recipe.name,
+        servings: entry.servings,
+        totals: recipeLogTotals(calc.perServing, entry.servings),
+        ...(calc.partial.length ? { partial: calc.partial } : {}),
+        ...meal,
+        loggedAt: now,
+        updatedAt: now
+      };
+    }
+    return {
+      id: crypto.randomUUID(),
+      profileId: state.profile!.id,
+      date: targetDate,
+      recipeId: entry.recipeId,
+      foodName: entry.foodName,
+      servings: entry.servings,
+      totals: { ...entry.totals },
+      ...(entry.partial?.length ? { partial: [...entry.partial] } : {}),
+      ...meal,
+      loggedAt: now,
+      updatedAt: now
+    };
+  }
+  const food = state.foods.find((candidate) => candidate.id === entry.foodId);
+  if (!food) throw new Error('The catalog food for this entry is no longer available.');
+  return {
+    id: crypto.randomUUID(),
+    profileId: state.profile!.id,
+    date: targetDate,
+    foodId: food.id,
+    foodName: food.name,
+    servings: entry.servings,
+    totals: logTotals(food, entry.servings),
+    ...meal,
+    loggedAt: now,
+    updatedAt: now
+  };
+}
+
+async function copyLogEntriesToToday(entries: LogEntry[]): Promise<LogEntry[]> {
+  if (!state.profile) throw new Error('Choose a profile before copying food log entries.');
+  const targetDate = today();
+  const now = new Date().toISOString();
+  const copies = entries.map((entry) => copiedLogEntry(entry, targetDate, now));
+  const targetEntries = await repository.listLogEntries(state.profile.id, targetDate);
+  if (targetEntries.filter((entry) => !entry.deletedAt).length + copies.length > 100) {
+    throw new Error('Today can contain at most 100 entries.');
+  }
+  for (const copy of copies) await repository.saveLogEntry(copy);
+  await reload();
+  scheduleSync();
+  return copies;
 }
 
 function activeItems(): FoodItem[] {
@@ -631,15 +726,19 @@ function renderNutrition(): string {
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
   }).join('');
   const { foods: foodMap, recipes: recipeMap } = recipeLookups();
+  const copyDisabledReasonFor = (entry: LogEntry): string => {
+    if (!canCopyEntries || !entry.recipeId) return '';
+    const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId);
+    if (recipe && !recipe.deletedAt) {
+      const calc = recipePerServing(recipe, foodMap, recipeMap);
+      if (calc.unresolved.length > 0) return 'Waiting for ingredients to sync';
+      if (Object.keys(calc.perServing).length === 0) return 'Recipe has no usable nutrition';
+    }
+    return '';
+  };
   const renderEntryRow = (entry: LogEntry): string => {
     const isRecipe = Boolean(entry.recipeId);
-    const recipe = isRecipe ? state.recipes.find((candidate) => candidate.id === entry.recipeId) : undefined;
-    let copyDisabledReason = '';
-    if (canCopyEntries && isRecipe && recipe && !recipe.deletedAt) {
-      const calc = recipePerServing(recipe, foodMap, recipeMap);
-      if (calc.unresolved.length > 0) copyDisabledReason = 'Waiting for ingredients to sync';
-      else if (Object.keys(calc.perServing).length === 0) copyDisabledReason = 'Recipe has no usable nutrition';
-    }
+    const copyDisabledReason = copyDisabledReasonFor(entry);
     const nameButton = isRecipe
       ? `<div class="entry-name-wrap"><button type="button" class="food-name-button" data-action="entry-recipe" data-id="${escapeHtml(entry.id)}">${escapeHtml(entry.foodName)}</button><span class="recipe-badge">Recipe</span></div>`
       : `<button type="button" class="food-name-button" data-action="entry-nutrition" data-id="${escapeHtml(entry.foodId ?? '')}" data-entry-id="${escapeHtml(entry.id)}">${escapeHtml(entry.foodName)}</button>`;
@@ -648,10 +747,42 @@ function renderNutrition(): string {
       : '';
     return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="text-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
   };
+  const macroDefs = ([
+    ['calories', 'Calories'],
+    ['totalCarbs', 'Carbs'],
+    ['totalFat', 'Fat'],
+    ['protein', 'Protein']
+  ] as const).map(([key, label]) => ({
+    key,
+    label,
+    unit: NUTRIENT_REGISTRY.find((entry) => entry.key === key)!.unit
+  }));
+  const mealMacroText = (mealEntries: LogEntry[]): string => {
+    const totals = dayTotals(mealEntries);
+    return macroDefs.map(({ key, label, unit }) => {
+      const value = totals[key];
+      return `${label} ${value === undefined ? '—' : `${formatNutrientValue(key, value)} ${unit}`}`;
+    }).join(' · ');
+  };
+  const renderMealGroup = (meal: LogMeal | 'uncategorized', label: string, showMacros = true): string => {
+    const mealEntries = entriesForMeal(state.nutritionDate, meal);
+    const copyReasons = [...new Set(mealEntries.map(copyDisabledReasonFor).filter(Boolean))];
+    const copyReason = copyReasons.join('; ');
+    const copyMealButton = canCopyEntries && meal !== 'uncategorized' && mealEntries.length
+      ? `<button class="text-button" data-action="copy-meal" data-id="${meal}"${copyReason ? ` disabled title="${escapeHtml(copyReason)}"` : ''}>Copy meal</button>`
+      : '';
+    return `<section class="meal-group"><div class="meal-group-header"><div><h3>${escapeHtml(label)}</h3>${showMacros ? `<p class="meal-totals">${mealMacroText(mealEntries)}</p>` : ''}</div>${copyMealButton}</div>${mealEntries.length ? `<div class="meal-entry-list">${mealEntries.map(renderEntryRow).join('')}</div>` : '<p class="empty-note">No entries.</p>'}</section>`;
+  };
+  const hasUncategorized = entries.some((entry) => entryMeal(entry) === 'uncategorized');
+  const mealGroups = [
+    ...LOG_MEALS.filter((meal) => meal !== 'supplement').map((meal) => ({ meal: meal as LogMeal | 'uncategorized', label: LOG_MEAL_LABELS[meal as LogMeal], showMacros: true })),
+    ...(hasUncategorized ? [{ meal: 'uncategorized' as const, label: 'Uncategorized', showMacros: true }] : []),
+    { meal: 'supplement' as const, label: LOG_MEAL_LABELS.supplement, showMacros: false }
+  ];
   return `
     <div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>
     ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}
-    <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? entries.map(renderEntryRow).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
+    <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
     ${renderHistory(profile, tracked)}`;
 }
 
@@ -1034,9 +1165,9 @@ function returnToLogDialog(): void {
   if (context.recipeId) {
     const recipe = state.recipes.find((candidate) => candidate.id === context.recipeId);
     if (entry) {
-      showLogEntryDialog(undefined, entry, context.servings, context.date);
+      showLogEntryDialog(undefined, entry, context.servings, context.date, context.meal ?? '');
     } else if (recipe && !recipe.deletedAt) {
-      showLogRecipeDialog(recipe, context.servings, context.date);
+      showLogRecipeDialog(recipe, context.servings, context.date, context.meal ?? '');
     } else {
       throw new Error('This recipe is no longer available.');
     }
@@ -1044,7 +1175,7 @@ function returnToLogDialog(): void {
   }
   const food = state.foods.find((candidate) => candidate.id === context.foodId);
   if (!food) throw new Error('The nutrition information for this food is no longer available.');
-  showLogEntryDialog(food, entry, context.servings, context.date);
+  showLogEntryDialog(food, entry, context.servings, context.date, context.meal ?? '');
 }
 
 function showNutritionEditor(id?: string, draft?: NutritionData, notice?: string, catalogFoodId?: string): void {
@@ -1429,11 +1560,13 @@ function showFoodEditor(): void {
   dialog.querySelector<HTMLInputElement>('#food-name')?.focus();
 }
 
-function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: number | string = entry?.servings ?? 1, date = entry?.date ?? state.nutritionDate): void {
+function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: number | string = entry?.servings ?? 1, date = entry?.date ?? state.nutritionDate, meal: LogMeal | '' = entry?.meal ?? ''): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   const name = entry?.foodName ?? food?.name ?? '';
   const isRecipeEntry = Boolean(entry?.recipeId);
+  const selectedMeal = meal || entry?.meal || '';
+  const mealMode: 'required' | 'optional' | 'classified' = !entry ? 'required' : selectedMeal ? 'classified' : 'optional';
   const catalogFood = food ?? (entry?.foodId ? state.foods.find((candidate) => candidate.id === entry.foodId) : undefined);
   const nutrition = catalogFood?.nutrition;
   const amountLabel = nutrition ? servingAmountLabel(nutrition.serving) : undefined;
@@ -1443,11 +1576,11 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: numb
   const viewLink = isRecipeEntry
     ? `<button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(entry!.recipeId!)}">View recipe</button>`
     : `<button type="button" class="text-button view-nutrition-link" data-action="view-log-nutrition" data-id="${escapeHtml(entry?.foodId ?? food?.id ?? '')}">View nutrition</button>`;
-  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div><label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/>${viewLink}<input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><input type="hidden" id="log-recipe-id" value="${entry?.recipeId ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
+  dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div>${logMealSelectHtml(selectedMeal, mealMode)}<label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/>${viewLink}<input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><input type="hidden" id="log-recipe-id" value="${entry?.recipeId ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
   openDialog(dialog);
 }
 
-function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date = state.nutritionDate): void {
+function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date = state.nutritionDate, meal: LogMeal | '' = ''): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
   const { foods: foodMap, recipes: recipeMap } = recipeLookups();
@@ -1462,6 +1595,7 @@ function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date
       <label class="field-label" for="log-servings">Servings</label>
       <input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${servings}" required />
       <div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div>
+      ${logMealSelectHtml(meal)}
       <label class="field-label" for="log-date">Date</label>
       <input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" />
       <div class="dialog-link-row"><button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe" data-id="${escapeHtml(recipe.id)}">View recipe</button><button type="button" class="text-button view-nutrition-link" data-action="view-log-recipe-nutrition" data-id="${escapeHtml(recipe.id)}">View nutrition</button></div>
@@ -2171,7 +2305,7 @@ document.addEventListener('click', async (event) => {
           if (document.querySelector('#item-dialog .recipe-nutrition-dialog')) {
             showRecipeNutritionDialog(recipe.id);
           } else {
-            showLogRecipeDialog(recipe, document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1', document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate);
+            showLogRecipeDialog(recipe, document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1', document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate, parseLogMeal(document.querySelector<HTMLSelectElement>('#log-meal')?.value) ?? '');
           }
         }
       }
@@ -2185,74 +2319,19 @@ document.addEventListener('click', async (event) => {
         throw new Error('The food log entry is no longer available.');
       }
       if (entry.date === today()) throw new Error('Entries can only be copied from another day.');
-      if (!state.profile) throw new Error('Choose a profile before copying a food log entry.');
       setBusy('Saving…');
-      if (!Number.isFinite(entry.servings) || entry.servings <= 0 || entry.servings > 100
-        || Number(entry.servings.toFixed(5)) !== entry.servings) {
-        throw new Error('This entry has an invalid number of servings and cannot be copied.');
-      }
-      const todaysEntries = await repository.listLogEntries(state.profile.id, today());
-      if (todaysEntries.filter((candidate) => !candidate.deletedAt).length >= 100) {
-        throw new Error('Today can contain at most 100 entries.');
-      }
-      const now = new Date().toISOString();
-      if (entry.recipeId) {
-        const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId);
-        if (recipe && !recipe.deletedAt) {
-          const { foods, recipes } = recipeLookups();
-          const calc = recipePerServing(recipe, foods, recipes);
-          if (calc.unresolved.length > 0) throw new Error('Waiting for ingredients to sync.');
-          if (Object.keys(calc.perServing).length === 0) throw new Error('This recipe has no usable nutrition data.');
-          await repository.saveLogEntry({
-            id: crypto.randomUUID(),
-            profileId: state.profile.id,
-            date: today(),
-            recipeId: recipe.id,
-            foodName: recipe.name,
-            servings: entry.servings,
-            totals: recipeLogTotals(calc.perServing, entry.servings),
-            ...(calc.partial.length ? { partial: calc.partial } : {}),
-            loggedAt: now,
-            updatedAt: now
-          });
-          await reload();
-          scheduleSync();
-          flash(`Copied ${recipe.name} to today.`);
-        } else {
-          await repository.saveLogEntry({
-            id: crypto.randomUUID(),
-            profileId: state.profile.id,
-            date: today(),
-            recipeId: entry.recipeId,
-            foodName: entry.foodName,
-            servings: entry.servings,
-            totals: { ...entry.totals },
-            ...(entry.partial?.length ? { partial: [...entry.partial] } : {}),
-            loggedAt: now,
-            updatedAt: now
-          });
-          await reload();
-          scheduleSync();
-          flash(`Copied ${entry.foodName} to today.`);
-        }
-        return;
-      }
-      const food = state.foods.find((candidate) => candidate.id === entry.foodId);
-      if (!food) throw new Error('The catalog food for this entry is no longer available.');
-      await repository.saveLogEntry({
-        id: crypto.randomUUID(),
-        profileId: state.profile.id,
-        date: today(),
-        foodId: food.id,
-        foodName: food.name,
-        servings: entry.servings,
-        totals: logTotals(food, entry.servings),
-        loggedAt: now,
-        updatedAt: now
-      });
-      await reload();
-      scheduleSync();
-      flash(`Copied ${food.name} to today.`);
+      const [copy] = await copyLogEntriesToToday([entry]);
+      flash(`Copied ${copy.foodName} to today.`);
+      return;
+    } else if (action === 'copy-meal' && id) {
+      if (state.nutritionDate === today()) throw new Error('Entries can only be copied from another day.');
+      const meal = parseLogMeal(id);
+      if (!meal) throw new Error('Choose a valid meal to copy.');
+      const mealEntries = entriesForMeal(state.nutritionDate, meal);
+      if (!mealEntries.length) throw new Error(`No ${LOG_MEAL_LABELS[meal]} entries to copy.`);
+      setBusy('Saving…');
+      const copies = await copyLogEntriesToToday(mealEntries);
+      flash(`Copied ${copies.length} ${LOG_MEAL_LABELS[meal]} ${copies.length === 1 ? 'entry' : 'entries'} to today.`);
       return;
     } else if (action === 'delete-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id); if (!entry) return;
@@ -2418,21 +2497,24 @@ document.addEventListener('click', async (event) => {
       const date = document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate;
       const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
       const entry = entryId ? state.entries.find((candidate) => candidate.id === entryId) : undefined;
-      logDialogContext = { foodId: id, servings, date, ...(entryId ? { entryId } : {}) };
+      const meal = parseLogMeal(document.querySelector<HTMLSelectElement>('#log-meal')?.value);
+      logDialogContext = { foodId: id, servings, date, ...(entryId ? { entryId } : {}), ...(meal ? { meal } : {}) };
       showCatalogNutritionDetailDialog(id, catalogFoodMismatchWarning(id, entry?.foodName));
       return;
     } else if (action === 'view-log-recipe' && id) {
       const servings = document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1';
       const date = document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate;
       const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
-      logDialogContext = { recipeId: id, servings, date, ...(entryId ? { entryId } : {}) };
+      const meal = parseLogMeal(document.querySelector<HTMLSelectElement>('#log-meal')?.value);
+      logDialogContext = { recipeId: id, servings, date, ...(entryId ? { entryId } : {}), ...(meal ? { meal } : {}) };
       showRecipeDetailDialog(id, entryId || undefined);
       return;
     } else if (action === 'view-log-recipe-nutrition' && id) {
       const servings = document.querySelector<HTMLInputElement>('#log-servings')?.value ?? '1';
       const date = document.querySelector<HTMLInputElement>('#log-date')?.value ?? state.nutritionDate;
       const entryId = document.querySelector<HTMLInputElement>('#log-entry-id')?.value;
-      logDialogContext = { recipeId: id, servings, date, ...(entryId ? { entryId } : {}) };
+      const meal = parseLogMeal(document.querySelector<HTMLSelectElement>('#log-meal')?.value);
+      logDialogContext = { recipeId: id, servings, date, ...(entryId ? { entryId } : {}), ...(meal ? { meal } : {}) };
       recipeNutritionReturnTo = undefined;
       showRecipeNutritionDialog(id);
       return;
@@ -2666,13 +2748,16 @@ document.addEventListener('submit', async (event) => {
       if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(5)) !== servings) {
         throw new Error('Servings must be between 0.01 and 100 with at most five decimals.');
       }
+      const isEdit = event.target.id === 'edit-log-form';
+      const meal = parseLogMeal((form.querySelector('#log-meal') as HTMLSelectElement)?.value);
+      if (!isEdit && !meal) throw new Error('Choose a meal.');
       let savedMessage = 'Entry saved.';
       if (event.target.id === 'edit-log-form') {
         const id = (form.querySelector('#log-entry-id') as HTMLInputElement)?.value;
         const entry = state.entries.find((candidate) => candidate.id === id);
         if (!entry) throw new Error('The log entry no longer exists.');
         const now = new Date().toISOString();
-        await repository.saveLogEntry({ ...entry, servings, totals: scaleEntryTotals(entry, servings), updatedAt: now });
+        await repository.saveLogEntry({ ...entry, servings, totals: scaleEntryTotals(entry, servings), ...(meal ? { meal } : {}), updatedAt: now });
         savedMessage = 'Entry updated.';
       } else if (event.target.id === 'log-recipe-form') {
         const recipeId = (form.querySelector('#log-recipe-id') as HTMLInputElement)?.value;
@@ -2696,6 +2781,7 @@ document.addEventListener('submit', async (event) => {
           servings,
           totals: recipeLogTotals(calc.perServing, servings),
           ...(calc.partial.length ? { partial: calc.partial } : {}),
+          ...(meal ? { meal } : {}),
           loggedAt: now,
           updatedAt: now
         });
@@ -2709,12 +2795,11 @@ document.addEventListener('submit', async (event) => {
         const entries = await repository.listLogEntries(state.profile!.id, date);
         if (entries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
         const now = new Date().toISOString();
-        await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), loggedAt: now, updatedAt: now });
+        await repository.saveLogEntry({ id: crypto.randomUUID(), profileId: state.profile!.id, date, foodId: food.id, foodName: food.name, servings, totals: logTotals(food, servings), ...(meal ? { meal } : {}), loggedAt: now, updatedAt: now });
         savedMessage = `Logged ${food.name}.`;
       }
       logDialogContext = undefined;
       recipeNutritionReturnTo = undefined;
-      const isEdit = event.target.id === 'edit-log-form';
       const searchId = logDialogTab === 'recipes' ? '#log-recipe-search' : '#log-food-search';
       const search = document.querySelector<HTMLInputElement>(searchId)?.value ?? '';
       await reload();

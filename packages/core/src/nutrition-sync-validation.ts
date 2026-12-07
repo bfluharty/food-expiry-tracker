@@ -2,7 +2,7 @@ import { isValidIsoDate, todayInTimezone } from './dates.js';
 import { canonicalBarcode } from './barcode.js';
 import { foodIdForKey } from './catalog.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
-import type { CatalogFood, LogEntry, NutritionSyncRequest, Profile, Recipe } from './types.js';
+import { LOG_MEALS, type CatalogFood, type LogEntry, type LogMeal, type NutritionSyncRequest, type Profile, type Recipe } from './types.js';
 import { nutritionValidationError } from './nutrition-validation.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -50,6 +50,7 @@ function logError(value: unknown): string | undefined {
   if (hasFoodId && !validId(log.foodId)) return 'must have UUID ids';
   if (hasRecipeId && !validId(log.recipeId)) return 'must have UUID ids';
   if (typeof log.foodName !== 'string' || !log.foodName.trim() || log.foodName.length > 120) return 'has invalid food name';
+  if (log.meal !== undefined && !LOG_MEALS.includes(log.meal as LogMeal)) return 'has invalid meal';
   if (typeof log.date !== 'string' || !isValidIsoDate(log.date) || log.date > todayInTimezone()) return 'has invalid date';
   if (typeof log.servings !== 'number' || !Number.isFinite(log.servings) || log.servings <= 0 || log.servings > 100 || Number(log.servings.toFixed(5)) !== log.servings) return 'has invalid servings';
   if (!validNumbers(log.totals) || !timestamp(log.loggedAt) || !timestamp(log.updatedAt) || (log.deletedAt && !timestamp(log.deletedAt))) return 'has invalid totals or timestamps';
