@@ -759,10 +759,11 @@ function renderNutrition(): string {
   }));
   const mealMacroText = (mealEntries: LogEntry[]): string => {
     const totals = dayTotals(mealEntries);
-    return macroDefs.map(({ key, label, unit }) => {
+    const line = (defs: typeof macroDefs): string => defs.map(({ key, label, unit }) => {
       const value = totals[key];
       return `${label} ${value === undefined ? '—' : `${formatNutrientValue(key, value)} ${unit}`}`;
     }).join(' · ');
+    return `<span class="meal-totals-line">${line(macroDefs.slice(0, 2))}</span><span class="meal-totals-line">${line(macroDefs.slice(2))}</span>`;
   };
   const renderMealGroup = (meal: LogMeal | 'uncategorized', label: string, showMacros = true): string => {
     const mealEntries = entriesForMeal(state.nutritionDate, meal);

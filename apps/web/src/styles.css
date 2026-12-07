@@ -395,12 +395,13 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .nutrition-entry-info { display: grid; min-width: 0; gap: 4px; }
 .nutrition-entry-info > span { color: #69786e; text-align: left; }
 .nutrition-entries .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; opacity: 1; }
-.meal-group { padding: 14px 0 4px; border-top: 1px solid #dfe5dc; }
-.meal-group-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 9px 12px; border: 1px solid #e2e8df; border-radius: 11px; background: #f5f8f3; }
+.meal-group { margin: 14px -20px 0; padding: 0 20px 4px; border-top: 1px solid #dfe5dc; }
+.meal-group-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -20px 8px; padding: 10px 20px; background: #f5f8f3; }
 .meal-group-header > div { min-width: 0; }
-.meal-group-header h3 { margin: 0; font: 800 14px Manrope, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: #1f3d2f; }
+.meal-group-header h3 { margin: 0; font: 800 14px Manrope, sans-serif; color: #1f3d2f; }
 .meal-group-header .text-button { flex: none; padding: 0; font-size: 11px; }
 .meal-totals { margin: 4px 0 0; color: #69786e; font-size: 11px; line-height: 1.5; }
+.meal-totals-line { display: block; }
 .meal-group .empty-note { margin: 4px 0 8px; }
 .nutrition-group h3 { margin: 0 0 8px; font: 700 12px Manrope, sans-serif; color: #53685d; }
 .log-food-row { width: 100%; grid-template-columns: minmax(110px, 1fr) auto; border: 1px solid #e3e7e0; border-radius: 9px; padding: 12px 13px; margin: 0 0 8px; }
