@@ -277,6 +277,7 @@ let recipeDetailEntryId: string | undefined;
 let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
 let usdaEditDraft: { sourceId: string; dataType: NutritionData['dataType']; gramWeight?: number } | undefined;
 let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
+let recipeEditorNutritionReturn = false;
 let nutritionEditorOrigin: 'item' | 'detail' | undefined;
 let busyMessage: string | undefined;
 let noticeTimer: number | undefined;
@@ -1135,8 +1136,8 @@ function showCatalogNutritionDetailDialog(id: string, warning?: string): void {
   if (!food || !dialog) throw new Error('The nutrition information for this food is no longer available.');
   state.editingId = undefined;
   editingCatalogFoodId = id;
-  const returnAction = logDialogContext ? 'return-to-log' : 'close-dialog';
-  const returnLabel = logDialogContext ? 'Back to logging' : 'Close';
+  const returnAction = logDialogContext ? 'return-to-log' : recipeEditorNutritionReturn ? 'back-to-recipe-editor' : 'close-dialog';
+  const returnLabel = logDialogContext ? 'Back to logging' : recipeEditorNutritionReturn ? 'Back to recipe editor' : 'Close';
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog">
       ${warning ? `<p class="nutrition-ocr-note">${escapeHtml(warning)}</p>` : ''}
@@ -1148,6 +1149,11 @@ function showCatalogNutritionDetailDialog(id: string, warning?: string): void {
     if (logDialogContext) {
       event.preventDefault();
       returnToLogDialog();
+    } else if (recipeEditorNutritionReturn && recipeEditorState) {
+      event.preventDefault();
+      recipeEditorNutritionReturn = false;
+      editingCatalogFoodId = undefined;
+      showRecipeEditor();
     } else {
       editingCatalogFoodId = undefined;
     }
@@ -1672,6 +1678,12 @@ function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
 function closeRecipeNutritionDialog(): void {
   const returnTo = recipeNutritionReturnTo;
   recipeNutritionReturnTo = undefined;
+  const editorReturn = recipeEditorNutritionReturn && recipeEditorState;
+  recipeEditorNutritionReturn = false;
+  if (editorReturn) {
+    showRecipeEditor();
+    return;
+  }
   if (returnTo) {
     showRecipeDetailDialog(returnTo.recipeId, returnTo.entryId);
     return;
@@ -1698,7 +1710,7 @@ function showRecipeNutritionDialog(recipeId: string): void {
       const dv = reg.dailyValue ? ` <small>${Math.round(perServing / reg.dailyValue * 100)}% DV</small>` : '';
       return `<div class="label-row"><span>${escapeHtml(reg.label)}</span><strong>${formatNutrientValue(reg.key, perServing)} ${reg.unit}${dv}</strong><em>${formatNutrientValue(reg.key, whole)} ${reg.unit} whole recipe</em></div>`;
     }).join('');
-  const backLabel = recipeNutritionReturnTo ? 'Back to recipe' : logDialogContext ? 'Back to logging' : 'Close';
+  const backLabel = recipeEditorNutritionReturn ? 'Back to recipe editor' : recipeNutritionReturnTo ? 'Back to recipe' : logDialogContext ? 'Back to logging' : 'Close';
   dialog.innerHTML = `
     <section class="nutrition-detail-dialog recipe-nutrition-dialog">
       <div class="dialog-heading"><div><p class="eyebrow">RECIPE NUTRITION</p><h2>${escapeHtml(recipe.name)}</h2></div><button type="button" class="close-button" data-action="close-recipe-nutrition">×</button></div>
@@ -1710,7 +1722,7 @@ function showRecipeNutritionDialog(recipeId: string): void {
     </section>`;
   openDialog(dialog);
   dialog.oncancel = (event) => {
-    if (recipeNutritionReturnTo || logDialogContext) {
+    if (recipeNutritionReturnTo || logDialogContext || recipeEditorNutritionReturn) {
       event.preventDefault();
       closeRecipeNutritionDialog();
     }
@@ -1768,7 +1780,12 @@ function showRecipeEditor(): void {
         const subRecipe = ing.recipeId ? recipeMap.get(ing.recipeId) : undefined;
         const label = food ? escapeHtml(food.name) : subRecipe ? escapeHtml(subRecipe.name) : '';
         const badge = ing.recipeId ? ' <span class="recipe-badge">Recipe</span>' : '';
-        const nameHtml = label ? `${label}${badge}` : '<em class="muted">Ingredient not synced yet</em>';
+        const ingredientKey = food && !food.deletedAt ? ing.foodId : subRecipe && !subRecipe.deletedAt ? ing.recipeId : undefined;
+        const nameHtml = !label
+          ? '<em class="muted">Ingredient not synced yet</em>'
+          : ingredientKey
+            ? `<button type="button" class="food-name-button recipe-ingredient-link" data-action="recipe-ingredient-nutrition" data-kind="${ing.recipeId ? 'recipe' : 'food'}" data-id="${escapeHtml(ingredientKey)}">${label}${badge}</button>`
+            : `${label}${badge}`;
         return `
           <div class="recipe-ingredient-row" data-index="${index}">
             <span class="recipe-ingredient-name">${nameHtml}</span>
@@ -2288,7 +2305,20 @@ document.addEventListener('click', async (event) => {
         recipeEditorState.ingredients.splice(index, 1);
       }
       showRecipeEditor(); return;
+    } else if (action === 'recipe-ingredient-nutrition' && id) {
+      if (!recipeEditorState) return;
+      const isRecipe = button.dataset.kind === 'recipe';
+      const target = isRecipe
+        ? state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt)
+        : state.foods.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!target) throw new Error('This ingredient is no longer available.');
+      recipeEditorNutritionReturn = true;
+      if (isRecipe) showRecipeNutritionDialog(id);
+      else showCatalogNutritionDetailDialog(id);
+      return;
     } else if (action === 'back-to-recipe-editor') {
+      recipeEditorNutritionReturn = false;
+      editingCatalogFoodId = undefined;
       showRecipeEditor(); return;
     } else if (action === 'cancel-recipe-editor') {
       const returnTo = recipeEditorState?.returnTo;
@@ -2563,6 +2593,7 @@ document.addEventListener('click', async (event) => {
       recipeEditorState = undefined;
       recipeDetailEntryId = undefined;
       recipeNutritionReturnTo = undefined;
+      recipeEditorNutritionReturn = false;
       clearActiveFormDraft();
       resetScannedFoodData();
       dialog?.close();

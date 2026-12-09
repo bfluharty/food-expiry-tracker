@@ -464,6 +464,8 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
 .recipe-ingredients-list { display: grid; gap: 8px; margin-bottom: 14px; }
 .recipe-ingredient-row { display: grid; grid-template-columns: 1fr 84px auto; gap: 8px; align-items: center; }
 .recipe-ingredient-name { font-size: 13px; color: #31483c; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.recipe-ingredient-link { color: #527762; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+.recipe-ingredient-link:hover, .recipe-ingredient-link:focus-visible { text-decoration-color: currentColor; }
 .recipe-ingredient-servings { margin: 0; text-align: right; }
 .recipe-preview-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .recipe-preview-grid { grid-template-columns: repeat(4, 1fr); gap: 8px; }
