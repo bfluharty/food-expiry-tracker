@@ -459,7 +459,8 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
 .recipe-list-row .row-actions { opacity: 1; }
 .recipe-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--mint); color: var(--forest); font-size: 10px; font-weight: 700; vertical-align: middle; }
 .entry-name-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.recipe-ingredients-header { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 8px; }
+.recipe-ingredients-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 16px 0 8px; flex-wrap: wrap; }
+.recipe-ingredients-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .recipe-ingredients-header h3 { margin: 0; font: 700 14px Manrope, sans-serif; color: #293d34; }
 .recipe-ingredients-list { display: grid; gap: 8px; margin-bottom: 14px; }
 .recipe-ingredient-row { display: grid; grid-template-columns: 1fr 84px auto; gap: 8px; align-items: center; }

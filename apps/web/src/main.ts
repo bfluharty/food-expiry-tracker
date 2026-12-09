@@ -4,6 +4,7 @@ import {
   daysBetween,
   expirationBucket,
   canonicalBarcode,
+  catalogFoodFromItem,
   catalogFoodIdKey,
   catalogIdKeyFor,
   exportCsv,
@@ -278,6 +279,7 @@ let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
 let usdaEditDraft: { sourceId: string; dataType: NutritionData['dataType']; gramWeight?: number } | undefined;
 let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
 let recipeEditorNutritionReturn = false;
+let recipeNewFoodReturn = false;
 let nutritionEditorOrigin: 'item' | 'detail' | undefined;
 let busyMessage: string | undefined;
 let noticeTimer: number | undefined;
@@ -928,6 +930,31 @@ function renderFoodList(items: FoodItem[], compact: boolean, table = false): str
   }).join('');
 }
 
+function returnToRecipeEditorFromFoodModal(): void {
+  recipeNewFoodReturn = false;
+  pendingItemDraft = undefined;
+  editingCatalogFoodId = undefined;
+  clearActiveFormDraft();
+  resetScannedFoodData();
+  if (recipeEditorState) showRecipeEditor();
+  else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+}
+
+function finishRecipeNewFood(catalogFood?: CatalogFood, item?: FoodItem): void {
+  if (!recipeNewFoodReturn) return;
+  recipeNewFoodReturn = false;
+  if (!recipeEditorState) return;
+  const foodId = catalogFood?.id ?? (item ? catalogFoodFromItem(item)?.id : undefined);
+  const food = foodId ? state.foods.find((candidate) => candidate.id === foodId && !candidate.deletedAt) : undefined;
+  if (food && !recipeEditorState.ingredients.some((ingredient) => ingredient.foodId === food.id)) {
+    recipeEditorState.ingredients.push({ foodId: food.id, servings: 1 });
+  } else if (!food) {
+    state.notice = 'Saved to your pantry, but it has no nutrition data to use as a recipe ingredient.';
+    syncAppNotice();
+  }
+  showRecipeEditor();
+}
+
 function showItemDialog(id?: string): void {
   state.editingId = id;
   const item = id ? state.items.find((candidate) => candidate.id === id) : undefined;
@@ -965,7 +992,12 @@ function showItemDialog(id?: string): void {
       <div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">${item ? 'Save changes' : pantryFieldsVisible ? 'Add to pantry' : 'Save for tracking'}</button></div>
     </form>`;
   openDialog(dialog);
-  dialog.oncancel = () => {
+  dialog.oncancel = (event) => {
+    if (recipeNewFoodReturn && recipeEditorState && !state.editingId) {
+      event.preventDefault();
+      returnToRecipeEditorFromFoodModal();
+      return;
+    }
     clearActiveFormDraft();
     resetScannedFoodData();
   };
@@ -1804,7 +1836,10 @@ function showRecipeEditor(): void {
       <input id="recipe-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${escapeHtml(recipeEditorState.servings)}" required />
       <div class="recipe-ingredients-header">
         <h3>Ingredients</h3>
-        <button type="button" class="button secondary" data-action="recipe-add-ingredient">+ Add ingredient</button>
+        <div class="recipe-ingredients-actions">
+          <button type="button" class="button secondary" data-action="recipe-add-ingredient">+ Add saved ingredient</button>
+          <button type="button" class="button secondary" data-action="recipe-new-ingredient">+ Add new ingredient</button>
+        </div>
       </div>
       <div class="recipe-ingredients-list">${ingredientsHtml}</div>
       <div class="recipe-preview-section">
@@ -2283,10 +2318,20 @@ document.addEventListener('click', async (event) => {
       foodEditorState = undefined;
       usdaEditDraft = undefined;
       if (returnTo === 'log') showLogDialog();
+      else if (recipeNewFoodReturn && recipeEditorState) returnToRecipeEditorFromFoodModal();
       else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
     } else if (action === 'recipe-add-ingredient') {
       showRecipeIngredientPicker(); return;
+    } else if (action === 'recipe-new-ingredient') {
+      if (!recipeEditorState) return;
+      recipeNewFoodReturn = true;
+      pendingItemDraft = undefined;
+      editingCatalogFoodId = undefined;
+      clearActiveFormDraft();
+      resetScannedFoodData();
+      showItemDialog();
+      return;
     } else if (action === 'recipe-pick-ingredient' && id) {
       if (!recipeEditorState) return;
       const isRecipe = button.dataset.kind === 'recipe';
@@ -2323,6 +2368,7 @@ document.addEventListener('click', async (event) => {
     } else if (action === 'cancel-recipe-editor') {
       const returnTo = recipeEditorState?.returnTo;
       recipeEditorState = undefined;
+      recipeNewFoodReturn = false;
       if (returnTo === 'log') showLogDialog();
       else if (returnTo && typeof returnTo === 'object') showRecipeDetailDialog(returnTo.recipeId, returnTo.entryId);
       else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
@@ -2587,6 +2633,10 @@ document.addEventListener('click', async (event) => {
         showItemDialog();
         return;
       }
+      if (recipeNewFoodReturn && recipeEditorState) {
+        returnToRecipeEditorFromFoodModal();
+        return;
+      }
       pendingItemDraft = undefined;
       logDialogContext = undefined;
       editingCatalogFoodId = undefined;
@@ -2594,6 +2644,7 @@ document.addEventListener('click', async (event) => {
       recipeDetailEntryId = undefined;
       recipeNutritionReturnTo = undefined;
       recipeEditorNutritionReturn = false;
+      recipeNewFoodReturn = false;
       clearActiveFormDraft();
       resetScannedFoodData();
       dialog?.close();
@@ -3039,7 +3090,8 @@ document.addEventListener('submit', async (event) => {
       foodEditorState = undefined;
       await reload();
       state.notice = 'Food saved.';
-      showLogDialog();
+      if (recipeNewFoodReturn && recipeEditorState) finishRecipeNewFood(updated);
+      else showLogDialog();
       syncAppNotice();
     } catch (error) {
       showError(error);
@@ -3065,6 +3117,7 @@ document.addEventListener('submit', async (event) => {
       resetScannedFoodData();
       state.notice = 'Food saved for nutrition tracking.';
       await reload();
+      finishRecipeNewFood(food);
       return;
     }
     const input = formInput(event.target);
@@ -3078,7 +3131,7 @@ document.addEventListener('submit', async (event) => {
           `This barcode matches ${barcodeDuplicate.name} with the same expiration date. Merge quantities?`
         );
         if (merge) {
-          await repository.update(barcodeDuplicate.id, {
+          const merged = await repository.update(barcodeDuplicate.id, {
             ...barcodeDuplicate,
             quantity: barcodeDuplicate.quantity + input.quantity,
             ...(input.nutrition ? { nutrition: input.nutrition } : {}),
@@ -3093,12 +3146,12 @@ document.addEventListener('submit', async (event) => {
           resetScannedFoodData();
           state.notice = 'The matching barcode quantities were merged.';
           await reload();
+          finishRecipeNewFood(undefined, merged);
           return;
         }
       }
     }
-    if (state.editingId) await repository.update(state.editingId, input);
-    else await repository.create(input);
+    const savedItem = state.editingId ? await repository.update(state.editingId, input) : await repository.create(input);
     scheduleSync();
     clearActiveFormDraft();
     document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
@@ -3107,12 +3160,13 @@ document.addEventListener('submit', async (event) => {
     resetScannedFoodData();
     state.notice = 'Your pantry has been updated.';
     await reload();
+    finishRecipeNewFood(undefined, savedItem);
   } catch (error) {
     if (error instanceof DuplicateNaturalKeyError) {
       const merge = window.confirm(`This matches ${error.existing.name} already in your pantry. Merge quantities and keep the existing item?`);
       if (merge) {
         const input = formInput(event.target);
-        await repository.update(error.existing.id, {
+        const merged = await repository.update(error.existing.id, {
           ...input,
           quantity: input.quantity + error.existing.quantity
         });
@@ -3124,6 +3178,7 @@ document.addEventListener('submit', async (event) => {
         pendingItemDraft = undefined;
         resetScannedFoodData();
         await reload();
+        finishRecipeNewFood(undefined, merged);
         return;
       }
       return;
