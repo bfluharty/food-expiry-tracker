@@ -169,8 +169,8 @@ One shared view, opened by tapping a recipe entry and by the **View recipe** lin
 | Ingredient food not yet synced locally | Recipe listed with a warning; logging disabled until it resolves |
 | Ingredient lacks a nutrient another reports | Total uses reported values; the nutrient is recorded in the entry's `partial` metadata (no UI indicator) |
 | No ingredient reports a nutrient | Omitted from the entry; shows as unknown, not zero |
-| Catalog food corrected later | Future logs use the new values; past entries unchanged |
-| Recipe edited or yield changed later | Future logs only; past entries unchanged |
+| Catalog food corrected later | Direct food entries and entries for recipes containing the food (directly or nested) recompute from current values; entries whose recipe has unresolved ingredients keep their stored totals |
+| Recipe edited or yield changed later | Non-deleted log entries for the recipe and any recipes containing it recompute from current ingredients; deleted recipes keep their snapshot |
 | Recipe deleted | Tombstone; past entries keep their name snapshot and totals |
 | Duplicate recipe name | Rejected on save |
 | Same food added twice | Blocked; user edits the existing row |

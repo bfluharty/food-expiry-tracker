@@ -37,7 +37,7 @@ Logging consumption is **completely independent of the pantry**. Logging never c
 | Limit status | Green up to 80%, amber from 80% to 100%, red over 100% |
 | Targets over time | One current set of targets, used for all history |
 | Catalog | Household-wide, permanent, populated only from pantry items with nutrition |
-| Log entries | Snapshot nutrient totals at logging time; history never changes when a food is later corrected |
+| Log entries | Nutrient totals recomputed from the catalog food whenever the food's nutrition or name is corrected |
 | Servings | Fractional servings, chips for 1/2, 1, 1 1/2, 2; recent foods list; backdate, edit servings, delete |
 | History views | Day navigation, 7-day and 30-day averages, per-nutrient trend |
 | Day boundary | Midnight, America/New_York (reuse existing date helpers) |
@@ -160,9 +160,9 @@ interface LogEntry {
   profileId: string;
   date: string;                       // YYYY-MM-DD, America/New_York, not in the future
   foodId: string;
-  foodName: string;                   // snapshot
+  foodName: string;                   // refreshed when the catalog food is updated
   servings: number;                   // > 0, <= 100, at most 5 decimals
-  totals: Partial<Record<NutrientKey, number>>;  // snapshot: perServing x servings, registry keys only
+  totals: Partial<Record<NutrientKey, number>>;  // perServing x servings, registry keys only; recomputed on food updates
   loggedAt: string;                   // ISO
   updatedAt: string;
   deletedAt?: string;                 // tombstone
@@ -171,8 +171,8 @@ interface LogEntry {
 
 Rules:
 
-- `totals` is computed once at log time from the food's `perServing` x `servings`, rounded to 3 decimals, with unknown nutrients omitted. It never changes when the catalog food is later edited.
-- **Editing** an entry changes `servings` only; recompute `totals` by scaling the existing snapshot (`totals x newServings / oldServings`). The date and food cannot be edited (delete and re-log instead).
+- `totals` is computed from the food's `perServing` x `servings`, rounded to 3 decimals, with unknown nutrients omitted. When a catalog food's nutrition or name changes, every non-deleted log entry for that food is recomputed (direct entries from the food, recipe entries through affected recipes) and synced.
+- **Editing** an entry changes `servings` only; recompute `totals` by scaling the stored totals (`totals x newServings / oldServings`). The date and food cannot be edited (delete and re-log instead).
 - **Delete** writes a tombstone (`deletedAt`).
 - Maximum 100 non-deleted entries per profile per day is enforced in the UI.
 
@@ -308,8 +308,8 @@ Verify with real numbers before finalizing: pantry sync scans `FoodItemsV2` (ite
 
 | Case | Behavior |
 |---|---|
-| Same barcode, different pantry names | Same catalog food; name follows the latest upsert; old log entries keep their snapshot name |
-| Food nutrition corrected later | New logs use new values; past entries unchanged |
+| Same barcode, different pantry names | Same catalog food; name follows the latest upsert; log entries refresh their stored name on the next food update |
+| Food nutrition corrected later | All non-deleted log entries for that food recompute totals (and name); recipe entries recompute when an ingredient food changes |
 | Pantry item used up or tombstoned | Catalog food unaffected and still loggable |
 | Item with only calories (no nutrition) | Not in the catalog until nutrition is added |
 | Food missing a nutrient | Entry omits it; the day shows partial-data indicator, never a fake zero |

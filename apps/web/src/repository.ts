@@ -1,4 +1,4 @@
-import { catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, naturalKey, newItem, totalsFor } from '@food-expiry/core';
+import { catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, naturalKey, newItem, recomputeLogEntriesForFoods, recomputeLogEntriesForRecipes, totalsFor } from '@food-expiry/core';
 import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile, Recipe } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
@@ -44,14 +44,66 @@ export class IndexedDbItemRepository implements ItemRepository {
   }
   async listAllFoods(): Promise<CatalogFood[]> { return this.listFoods(); }
 
-  async saveFood(food: CatalogFood, pending = true): Promise<void> {
-    const idKey = catalogFoodIdKey(food);
-    const tx = (await openDatabase()).transaction('foods', 'readwrite');
-    tx.objectStore('foods').put({ ...food, ...(idKey ? { idKey } : {}), syncPending: pending });
+  async saveFoods(foods: CatalogFood[], pending = true): Promise<void> {
+    if (!foods.length) return;
+    const tx = (await openDatabase()).transaction(['foods', 'logEntries', 'recipes'], 'readwrite');
+    const store = tx.objectStore('foods');
+    for (const food of foods) {
+      const idKey = catalogFoodIdKey(food);
+      store.put({ ...food, ...(idKey ? { idKey } : {}), syncPending: pending });
+    }
+    await this.refreshLogEntries(tx, foods);
     await transactionDone(tx);
   }
+
+  async saveFood(food: CatalogFood, pending = true): Promise<void> {
+    await this.saveFoods([food], pending);
+  }
+
+  async refreshLogEntriesForChanges(foods: CatalogFood[], recipes: Recipe[] = []): Promise<void> {
+    const changedRecipes = recipes.filter((recipe) => !recipe.deletedAt);
+    if (!foods.length && !changedRecipes.length) return;
+    const tx = (await openDatabase()).transaction(['foods', 'logEntries', 'recipes'], 'readwrite');
+    await this.refreshLogEntries(tx, foods, changedRecipes);
+    await transactionDone(tx);
+  }
+
+  private async refreshLogEntries(tx: IDBTransaction, changedFoods: CatalogFood[] = [], changedRecipes: Recipe[] = []): Promise<void> {
+    const [foods, recipes, entries] = await Promise.all([
+      request(tx.objectStore('foods').getAll()) as Promise<CatalogFood[]>,
+      request(tx.objectStore('recipes').getAll()) as Promise<Recipe[]>,
+      request(tx.objectStore('logEntries').getAll()) as Promise<LogEntry[]>
+    ]);
+    const foodMap = new Map(foods.map((food) => [food.id, food]));
+    for (const food of changedFoods) foodMap.set(food.id, food);
+    const recipeMap = new Map(recipes.map((recipe) => [recipe.id, recipe]));
+    for (const recipe of changedRecipes) recipeMap.set(recipe.id, recipe);
+    const refreshed = [
+      ...recomputeLogEntriesForFoods(entries, foodMap, recipeMap, changedFoods),
+      ...recomputeLogEntriesForRecipes(entries, foodMap, recipeMap, changedRecipes)
+    ];
+    const store = tx.objectStore('logEntries');
+    for (const entry of refreshed) store.put(entry);
+  }
+
+  private async getFood(id: string): Promise<CatalogFood | undefined> {
+    const tx = (await openDatabase()).transaction('foods', 'readonly');
+    const food = await request(tx.objectStore('foods').get(id)) as CatalogFood | undefined;
+    await transactionDone(tx);
+    return food;
+  }
   async pendingFoods(): Promise<CatalogFood[]> { const tx = (await openDatabase()).transaction('foods', 'readonly'); const rows = await request(tx.objectStore('foods').getAll()) as CatalogFood[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
-  async applyRemoteFood(food: CatalogFood): Promise<void> { const tx = (await openDatabase()).transaction('foods', 'readwrite'); const current = await request(tx.objectStore('foods').get(food.id)) as CatalogFood | undefined; if (!current?.syncPending || current.updatedAt <= food.updatedAt) tx.objectStore('foods').put({ ...food, syncPending: false }); await transactionDone(tx); }
+  async applyRemoteFood(food: CatalogFood): Promise<CatalogFood | undefined> {
+    const tx = (await openDatabase()).transaction('foods', 'readwrite');
+    const current = await request(tx.objectStore('foods').get(food.id)) as CatalogFood | undefined;
+    if (current?.syncPending && current.updatedAt > food.updatedAt) {
+      await transactionDone(tx);
+      return undefined;
+    }
+    tx.objectStore('foods').put({ ...food, syncPending: false });
+    await transactionDone(tx);
+    return food;
+  }
 
   async deleteFood(id: string): Promise<void> {
     const tx = (await openDatabase()).transaction('foods', 'readwrite');
@@ -104,24 +156,39 @@ export class IndexedDbItemRepository implements ItemRepository {
     const recipe = await request(tx.objectStore('recipes').get(id)) as Recipe | undefined;
     await transactionDone(tx); return recipe;
   }
-  async saveRecipe(recipe: Recipe): Promise<void> {
-    const tx = (await openDatabase()).transaction('recipes', 'readwrite');
-    tx.objectStore('recipes').put({ ...recipe, syncPending: true });
+  async saveRecipes(recipes: Recipe[], pending = true): Promise<void> {
+    if (!recipes.length) return;
+    const tx = (await openDatabase()).transaction(['recipes', 'foods', 'logEntries'], 'readwrite');
+    const store = tx.objectStore('recipes');
+    for (const recipe of recipes) store.put({ ...recipe, syncPending: pending });
+    const active = recipes.filter((recipe) => !recipe.deletedAt);
+    if (active.length) await this.refreshLogEntries(tx, [], active);
     await transactionDone(tx);
   }
+
+  async saveRecipe(recipe: Recipe): Promise<void> {
+    await this.saveRecipes([recipe]);
+  }
   async pendingRecipes(): Promise<Recipe[]> { const tx = (await openDatabase()).transaction('recipes', 'readonly'); const rows = await request(tx.objectStore('recipes').getAll()) as Recipe[]; await transactionDone(tx); return rows.filter((row) => row.syncPending); }
-  async applyRemoteRecipe(recipe: Recipe): Promise<void> { const tx = (await openDatabase()).transaction('recipes', 'readwrite'); const current = await request(tx.objectStore('recipes').get(recipe.id)) as Recipe | undefined; if (!current?.syncPending || current.updatedAt <= recipe.updatedAt) tx.objectStore('recipes').put({ ...recipe, syncPending: false }); await transactionDone(tx); }
+  async applyRemoteRecipe(recipe: Recipe): Promise<Recipe | undefined> {
+    const tx = (await openDatabase()).transaction('recipes', 'readwrite');
+    const current = await request(tx.objectStore('recipes').get(recipe.id)) as Recipe | undefined;
+    if (current?.syncPending && current.updatedAt > recipe.updatedAt) {
+      await transactionDone(tx);
+      return undefined;
+    }
+    tx.objectStore('recipes').put({ ...recipe, syncPending: false });
+    await transactionDone(tx);
+    return recipe;
+  }
   async listAllRecipes(): Promise<Recipe[]> { return this.listRecipes(true); }
 
   async upsertCatalogFromItem(item: FoodItem): Promise<void> {
     const food = catalogFoodFromItem(item);
     if (!food) return;
-    const tx = (await openDatabase()).transaction('foods', 'readwrite');
-    const store = tx.objectStore('foods');
-    const existing = await request(store.get(food.id)) as CatalogFood | undefined;
-    const candidate = { ...food, createdAt: existing?.createdAt ?? food.createdAt, updatedAt: new Date().toISOString(), syncPending: true };
-    if (catalogFoodShouldUpsert(existing, candidate)) store.put(candidate);
-    await transactionDone(tx);
+    const existing = await this.getFood(food.id);
+    const candidate: CatalogFood = { ...food, createdAt: existing?.createdAt ?? food.createdAt, updatedAt: new Date().toISOString(), syncPending: true };
+    if (catalogFoodShouldUpsert(existing, candidate)) await this.saveFood(candidate);
   }
   async list(includeDeleted = false): Promise<FoodItem[]> {
     const tx = (await openDatabase()).transaction('items', 'readonly');

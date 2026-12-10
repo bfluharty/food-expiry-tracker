@@ -3396,8 +3396,8 @@ async function importNutrition(file: File): Promise<void> {
   ]);
   const newer = <T extends { id: string; updatedAt: string }>(incoming: T, existing: readonly T[]) => !existing.find((record) => record.id === incoming.id) || incoming.updatedAt > existing.find((record) => record.id === incoming.id)!.updatedAt;
   for (const profile of backup.profiles) if (newer(profile, localProfiles)) await repository.saveProfile(profile);
-  for (const food of backup.foods) if (newer(food, localFoods)) await repository.saveFood(food);
-  for (const recipe of incomingRecipes) if (newer(recipe, localRecipes)) await repository.saveRecipe(recipe);
+  await repository.saveFoods(backup.foods.filter((food) => newer(food, localFoods)));
+  await repository.saveRecipes(incomingRecipes.filter((recipe) => newer(recipe, localRecipes)));
   for (const entry of backup.logEntries) if (newer(entry, localLogs)) await repository.saveLogEntry(entry);
   await reload(); state.notice = 'Nutrition backup imported. Changes will sync when configured.'; render();
 }
@@ -3456,10 +3456,19 @@ async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = 
     purges?: Record<string, boolean>;
     hasMore?: { profiles: boolean; foods: boolean; recipes?: boolean; logs: Record<string, boolean> };
   };
+  const appliedFoods: CatalogFood[] = [];
+  const appliedRecipes: Recipe[] = [];
   for (const profile of result.changes.profiles) await repository.applyRemoteProfile(profile);
-  for (const food of result.changes.foods) await repository.applyRemoteFood(food);
-  for (const recipe of result.changes.recipes ?? []) await repository.applyRemoteRecipe(recipe);
+  for (const food of result.changes.foods) {
+    const applied = await repository.applyRemoteFood(food);
+    if (applied) appliedFoods.push(applied);
+  }
+  for (const recipe of result.changes.recipes ?? []) {
+    const applied = await repository.applyRemoteRecipe(recipe);
+    if (applied) appliedRecipes.push(applied);
+  }
   for (const log of result.changes.logs) await repository.applyRemoteLogEntry(log);
+  if (appliedFoods.length || appliedRecipes.length) await repository.refreshLogEntriesForChanges(appliedFoods, appliedRecipes);
   localStorage.setItem('food-expiry.nutrition-cursor.profiles', result.cursors.profiles);
   localStorage.setItem('food-expiry.nutrition-cursor.foods', result.cursors.foods);
   if (result.cursors.recipes) localStorage.setItem('food-expiry.nutrition-cursor.recipes', result.cursors.recipes);
