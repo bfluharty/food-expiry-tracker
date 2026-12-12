@@ -325,12 +325,12 @@ function entriesForMeal(date: string, meal: LogMeal | 'uncategorized'): LogEntry
     && entryMeal(entry) === meal);
 }
 
-function copiedLogEntry(entry: LogEntry, targetDate: string, now: string): LogEntry {
+function copiedLogEntry(entry: LogEntry, targetDate: string, now: string, targetMeal?: LogMeal): LogEntry {
   if (!Number.isFinite(entry.servings) || entry.servings <= 0 || entry.servings > 100
     || Number(entry.servings.toFixed(5)) !== entry.servings) {
     throw new Error('This entry has an invalid number of servings and cannot be copied.');
   }
-  const meal = entry.meal ? { meal: entry.meal } : {};
+  const meal = targetMeal ? { meal: targetMeal } : entry.meal ? { meal: entry.meal } : {};
   if (entry.recipeId) {
     const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId);
     if (recipe && !recipe.deletedAt) {
@@ -382,11 +382,11 @@ function copiedLogEntry(entry: LogEntry, targetDate: string, now: string): LogEn
   };
 }
 
-async function copyLogEntriesToToday(entries: LogEntry[]): Promise<LogEntry[]> {
+async function copyLogEntriesToToday(entries: LogEntry[], targetMeal: LogMeal): Promise<LogEntry[]> {
   if (!state.profile) throw new Error('Choose a profile before copying food log entries.');
   const targetDate = today();
   const now = new Date().toISOString();
-  const copies = entries.map((entry) => copiedLogEntry(entry, targetDate, now));
+  const copies = entries.map((entry) => copiedLogEntry(entry, targetDate, now, targetMeal));
   const targetEntries = await repository.listLogEntries(state.profile.id, targetDate);
   if (targetEntries.filter((entry) => !entry.deletedAt).length + copies.length > 100) {
     throw new Error('Today can contain at most 100 entries.');
@@ -1646,6 +1646,16 @@ function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date
   openDialog(dialog);
 }
 
+function showCopyTargetDialog(options: { kind: 'entry' | 'meal'; id: string; sourceMeal?: LogMeal | 'uncategorized'; title: string; detail?: string }): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  if (!dialog) return;
+  const selected = options.sourceMeal && options.sourceMeal !== 'uncategorized' ? options.sourceMeal : '';
+  const placeholder = selected ? '' : '<option value="" selected disabled>Choose a meal</option>';
+  dialog.innerHTML = `<form id="copy-target-form" class="nutrition-detail-dialog copy-target-dialog"><div class="dialog-heading"><div><p class="eyebrow">COPY TO TODAY</p><h2>${escapeHtml(options.title)}</h2></div><button type="button" class="close-button" data-action="close-dialog" aria-label="Close">×</button></div>${options.detail ? `<p class="settings-copy">${escapeHtml(options.detail)}</p>` : ''}<label class="field-label" for="copy-target-meal">Copy to meal</label><select id="copy-target-meal" class="text-field" required>${placeholder}${LOG_MEALS.map((meal) => `<option value="${meal}" ${selected === meal ? 'selected' : ''}>${LOG_MEAL_LABELS[meal]}</option>`).join('')}</select><input type="hidden" id="copy-target-kind" value="${options.kind}" /><input type="hidden" id="copy-target-id" value="${escapeHtml(options.id)}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">Copy</button></div></form>`;
+  openDialog(dialog);
+  dialog.querySelector<HTMLSelectElement>('#copy-target-meal')?.focus();
+}
+
 function showRecipeDetailDialog(recipeId: string, entryId?: string): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
@@ -2396,9 +2406,13 @@ document.addEventListener('click', async (event) => {
         throw new Error('The food log entry is no longer available.');
       }
       if (entry.date === today()) throw new Error('Entries can only be copied from another day.');
-      setBusy('Saving…');
-      const [copy] = await copyLogEntriesToToday([entry]);
-      flash(`Copied ${copy.foodName} to today.`);
+      showCopyTargetDialog({
+        kind: 'entry',
+        id: entry.id,
+        sourceMeal: entryMeal(entry),
+        title: entry.foodName,
+        detail: `${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${state.nutritionDate}`
+      });
       return;
     } else if (action === 'copy-meal' && id) {
       if (state.nutritionDate === today()) throw new Error('Entries can only be copied from another day.');
@@ -2406,9 +2420,13 @@ document.addEventListener('click', async (event) => {
       if (!meal) throw new Error('Choose a valid meal to copy.');
       const mealEntries = entriesForMeal(state.nutritionDate, meal);
       if (!mealEntries.length) throw new Error(`No ${LOG_MEAL_LABELS[meal]} entries to copy.`);
-      setBusy('Saving…');
-      const copies = await copyLogEntriesToToday(mealEntries);
-      flash(`Copied ${copies.length} ${LOG_MEAL_LABELS[meal]} ${copies.length === 1 ? 'entry' : 'entries'} to today.`);
+      showCopyTargetDialog({
+        kind: 'meal',
+        id: meal,
+        sourceMeal: meal,
+        title: `${LOG_MEAL_LABELS[meal]} meal`,
+        detail: `${mealEntries.length} ${mealEntries.length === 1 ? 'entry' : 'entries'} · ${state.nutritionDate}`
+      });
       return;
     } else if (action === 'delete-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id); if (!entry) return;
@@ -2818,6 +2836,38 @@ document.addEventListener('submit', async (event) => {
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       await syncWhenConfigured();
       await reload();
+    } catch (error) { showError(error); }
+    finally { setBusy(); }
+    return;
+  }
+  if (event.target instanceof HTMLFormElement && event.target.id === 'copy-target-form') {
+    event.preventDefault();
+    try {
+      setBusy('Saving…');
+      const form = event.target;
+      const kind = (form.querySelector('#copy-target-kind') as HTMLInputElement)?.value;
+      const id = (form.querySelector('#copy-target-id') as HTMLInputElement)?.value;
+      const targetMeal = parseLogMeal((form.querySelector('#copy-target-meal') as HTMLSelectElement)?.value);
+      if (!targetMeal) throw new Error('Choose a meal.');
+      if (kind === 'entry') {
+        const entry = state.entries.find((candidate) => candidate.id === id);
+        if (!entry || entry.deletedAt || entry.date !== state.nutritionDate) throw new Error('The food log entry is no longer available.');
+        if (entry.date === today()) throw new Error('Entries can only be copied from another day.');
+        const [copy] = await copyLogEntriesToToday([entry], targetMeal);
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+        flash(`Copied ${copy.foodName} to ${LOG_MEAL_LABELS[targetMeal]} today.`);
+      } else if (kind === 'meal') {
+        const sourceMeal = parseLogMeal(id);
+        if (!sourceMeal) throw new Error('Choose a valid meal to copy.');
+        if (state.nutritionDate === today()) throw new Error('Entries can only be copied from another day.');
+        const mealEntries = entriesForMeal(state.nutritionDate, sourceMeal);
+        if (!mealEntries.length) throw new Error(`No ${LOG_MEAL_LABELS[sourceMeal]} entries to copy.`);
+        const copies = await copyLogEntriesToToday(mealEntries, targetMeal);
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+        flash(`Copied ${copies.length} ${LOG_MEAL_LABELS[sourceMeal]} ${copies.length === 1 ? 'entry' : 'entries'} to ${LOG_MEAL_LABELS[targetMeal]} today.`);
+      } else {
+        throw new Error('Nothing to copy.');
+      }
     } catch (error) { showError(error); }
     finally { setBusy(); }
     return;

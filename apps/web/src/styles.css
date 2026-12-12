@@ -304,6 +304,8 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .nutrition-detail { max-width: 620px; }
 .nutrition-detail-dialog { padding: 20px; }
 .nutrition-detail-dialog .nutrition-detail { min-width: 0; }
+#item-dialog:has(.copy-target-dialog) { width: min(430px, calc(100vw - 28px)); }
+.copy-target-dialog .settings-copy { margin: 0 0 2px; }
 .nutrition-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 2px 16px; }
 .nutrition-header > div { min-width: 0; }
 .nutrition-header .button { white-space: nowrap; }
