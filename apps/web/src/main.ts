@@ -2406,10 +2406,17 @@ document.addEventListener('click', async (event) => {
         throw new Error('The food log entry is no longer available.');
       }
       if (entry.date === today()) throw new Error('Entries can only be copied from another day.');
+      const sourceMeal = entryMeal(entry);
+      if (sourceMeal === 'supplement') {
+        setBusy('Saving…');
+        const [copy] = await copyLogEntriesToToday([entry], 'supplement');
+        flash(`Copied ${copy.foodName} to ${LOG_MEAL_LABELS.supplement} today.`);
+        return;
+      }
       showCopyTargetDialog({
         kind: 'entry',
         id: entry.id,
-        sourceMeal: entryMeal(entry),
+        sourceMeal,
         title: entry.foodName,
         detail: `${entry.servings} serving${entry.servings === 1 ? '' : 's'} · ${state.nutritionDate}`
       });
@@ -2420,6 +2427,12 @@ document.addEventListener('click', async (event) => {
       if (!meal) throw new Error('Choose a valid meal to copy.');
       const mealEntries = entriesForMeal(state.nutritionDate, meal);
       if (!mealEntries.length) throw new Error(`No ${LOG_MEAL_LABELS[meal]} entries to copy.`);
+      if (meal === 'supplement') {
+        setBusy('Saving…');
+        const copies = await copyLogEntriesToToday(mealEntries, 'supplement');
+        flash(`Copied ${copies.length} ${copies.length === 1 ? 'entry' : 'entries'} to ${LOG_MEAL_LABELS.supplement} today.`);
+        return;
+      }
       showCopyTargetDialog({
         kind: 'meal',
         id: meal,
