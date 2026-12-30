@@ -572,6 +572,7 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
 .rendered-instructions li { margin-bottom: 4px; }
 .rendered-instructions strong { font-weight: 700; }
 .rendered-instructions em { font-style: italic; }
+.rendered-instructions a { color: #527762; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .recipe-instructions-section { margin-top: 16px; }
 .instruction-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .instruction-section-head h3 { margin: 0; font: 700 14px Manrope, sans-serif; color: #293d34; }
@@ -630,6 +631,9 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
   .plan-slot { display: flex; }
   .plan-slot-head { gap: 4px; }
   .plan-slot-label { writing-mode: horizontal-tb; }
+  .plan-item { flex-direction: column; align-items: stretch; gap: 4px; }
+  .plan-item-name { min-width: 0; }
+  .plan-item-meta { flex-wrap: wrap; }
 }
 .settings-sync-actions { justify-content: flex-end; }
 .settings-data-actions { justify-content: flex-end; }

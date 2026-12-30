@@ -881,6 +881,13 @@ function appendInstructionInlineNodes(parent: HTMLElement, nodes: InstructionInl
       strong.appendChild(emphasis);
       appendInstructionInlineNodes(emphasis, node.children);
       parent.appendChild(strong);
+    } else if (node.kind === 'link') {
+      const anchor = document.createElement('a');
+      anchor.href = node.url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      appendInstructionInlineNodes(anchor, node.children);
+      parent.appendChild(anchor);
     } else {
       const element = document.createElement(node.kind === 'bold' ? 'strong' : 'em');
       appendInstructionInlineNodes(element, node.children);
@@ -2937,10 +2944,10 @@ document.addEventListener('click', async (event) => {
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       if (entry.kind === 'recipe' && entry.recipeId) {
         const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId && !candidate.deletedAt);
-        if (recipe) showLogRecipeDialog(recipe, 1, logDate, '');
+        if (recipe) showLogRecipeDialog(recipe, 1, logDate, entry.slot);
       } else if (entry.kind === 'food' && entry.foodId) {
         const food = state.foods.find((candidate) => candidate.id === entry.foodId && !candidate.deletedAt);
-        if (food) showLogEntryDialog(food, undefined, 1, logDate);
+        if (food) showLogEntryDialog(food, undefined, 1, logDate, entry.slot);
       }
       return;
     } else if (action === 'plan-view-recipe' && id) {

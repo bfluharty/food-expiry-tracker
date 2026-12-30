@@ -158,6 +158,79 @@ describe('instructions parser', () => {
     expect(parseInstructions('')).toEqual([]);
     expect(parseInstructions('   \n\n  ')).toEqual([]);
   });
+
+  it('parses markdown-style links', () => {
+    const blocks = parseInstructions('See [the recipe](https://example.com/r) for details');
+    expect(blocks[0]).toEqual({
+      kind: 'paragraph',
+      children: [
+        { kind: 'text', text: 'See ' },
+        {
+          kind: 'link',
+          url: 'https://example.com/r',
+          children: [{ kind: 'text', text: 'the recipe' }]
+        },
+        { kind: 'text', text: ' for details' }
+      ]
+    });
+  });
+
+  it('auto-links bare http and www URLs', () => {
+    const blocks = parseInstructions('Visit https://example.com/a?b=1 or www.example.com today');
+    expect(blocks[0]).toEqual({
+      kind: 'paragraph',
+      children: [
+        { kind: 'text', text: 'Visit ' },
+        { kind: 'link', url: 'https://example.com/a?b=1', children: [{ kind: 'text', text: 'https://example.com/a?b=1' }] },
+        { kind: 'text', text: ' or ' },
+        { kind: 'link', url: 'https://www.example.com', children: [{ kind: 'text', text: 'www.example.com' }] },
+        { kind: 'text', text: ' today' }
+      ]
+    });
+  });
+
+  it('trims trailing punctuation and unbalanced brackets from bare URLs', () => {
+    const blocks = parseInstructions('(see https://example.com/a(b)).');
+    expect(blocks[0]).toEqual({
+      kind: 'paragraph',
+      children: [
+        { kind: 'text', text: '(see ' },
+        { kind: 'link', url: 'https://example.com/a(b)', children: [{ kind: 'text', text: 'https://example.com/a(b)' }] },
+        { kind: 'text', text: ').' }
+      ]
+    });
+  });
+
+  it('renders unsafe or malformed link targets literally', () => {
+    expect(parseInstructions('[x](javascript:alert(1))')[0]).toEqual({
+      kind: 'paragraph',
+      children: [{ kind: 'text', text: '[x](javascript:alert(1))' }]
+    });
+    expect(parseInstructions('[x](notaurl)')[0]).toEqual({
+      kind: 'paragraph',
+      children: [{ kind: 'text', text: '[x](notaurl)' }]
+    });
+  });
+
+  it('supports links inside emphasis but not links inside link labels', () => {
+    const bold = parseInstructions('**[x](https://a.com)**');
+    expect(bold[0]).toEqual({
+      kind: 'paragraph',
+      children: [{
+        kind: 'bold',
+        children: [{ kind: 'link', url: 'https://a.com', children: [{ kind: 'text', text: 'x' }] }]
+      }]
+    });
+    const nested = parseInstructions('[see https://a.com](https://b.com)');
+    expect(nested[0]).toEqual({
+      kind: 'paragraph',
+      children: [{
+        kind: 'link',
+        url: 'https://b.com',
+        children: [{ kind: 'text', text: 'see https://a.com' }]
+      }]
+    });
+  });
 });
 
 describe('instructions toolbar functions', () => {

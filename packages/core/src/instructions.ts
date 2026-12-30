@@ -1,10 +1,12 @@
 // Limited markdown subset for recipe instructions: paragraphs with single
-// line breaks, **bold**, *italic*, ***bold italic***, bulleted lists and
-// numbered lists. Everything else renders literally; nothing is HTML.
+// line breaks, **bold**, *italic*, ***bold italic***, [label](url) links,
+// bare http(s):// and www. URLs, bulleted lists and numbered lists. Everything
+// else renders literally; nothing is HTML. Links are limited to http/https.
 
 export type InstructionInline =
   | { kind: 'text'; text: string }
   | { kind: 'lineBreak' }
+  | { kind: 'link'; url: string; children: InstructionInline[] }
   | { kind: 'bold' | 'italic' | 'boldItalic'; children: InstructionInline[] };
 
 export type InstructionBlock =
@@ -21,6 +23,9 @@ const BULLET_MARKER = /^[-*] /;
 const NUMBERED_MARKER = /^\d+\. /;
 const LINE_ESCAPE = /^\\(?:[*\-]|\d+\.)/;
 const CONTROL_CHARS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const LINK_MAX_LENGTH = 2048;
+const BARE_URL_PATTERN = /^(https?:\/\/[^\s<>"'`*]+|www\.[^\s<>"'`*]+)/i;
+const TRAILING_URL_PUNCTUATION = /[.,;:!?'"`]+$/;
 
 export function normalizeInstructions(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -55,7 +60,54 @@ function findClosingMarker(text: string, from: number, marker: string): number {
   return -1;
 }
 
-function parseInline(text: string): InstructionInline[] {
+/** Normalizes a link target to an absolute http(s) URL, or undefined when unsafe/invalid. */
+function normalizeLinkUrl(raw: string): string | undefined {
+  const url = raw.trim();
+  if (!url || url.length > LINK_MAX_LENGTH || /[\s<>"'`]/.test(url)) return undefined;
+  if (/^https?:\/\//i.test(url)) return url;
+  if (/^www\./i.test(url)) return `https://${url}`;
+  return undefined;
+}
+
+/** Strips sentence punctuation and unbalanced closing brackets from a bare URL match. */
+function trimBareUrl(match: string): string {
+  let url = match.replace(TRAILING_URL_PUNCTUATION, '');
+  const unbalanced = (open: string, close: string) =>
+    (url.split(close).length - 1) > (url.split(open).length - 1);
+  while (url.endsWith(')') && unbalanced('(', ')')) url = url.slice(0, -1);
+  while (url.endsWith(']') && unbalanced('[', ']')) url = url.slice(0, -1);
+  while (url.endsWith('}') && unbalanced('{', '}')) url = url.slice(0, -1);
+  return url;
+}
+
+/** Parses `[label](url)` starting at `start` (which must be '['). */
+function parseLinkSyntax(text: string, start: number): { node: InstructionInline; end: number } | undefined {
+  const labelEnd = text.indexOf('](', start + 1);
+  if (labelEnd === -1) return undefined;
+  const urlStart = labelEnd + 2;
+  const urlEnd = text.indexOf(')', urlStart);
+  if (urlEnd === -1) return undefined;
+  const label = text.slice(start + 1, labelEnd);
+  if (!label.trim()) return undefined;
+  const url = normalizeLinkUrl(text.slice(urlStart, urlEnd));
+  if (!url) return undefined;
+  return {
+    node: { kind: 'link', url, children: parseInline(label, false) },
+    end: urlEnd + 1
+  };
+}
+
+/** Matches a bare http(s):// or www. URL at `index`, respecting a word boundary. */
+function matchBareUrlAt(text: string, index: number): { text: string; url: string } | undefined {
+  if (index > 0 && /[A-Za-z0-9@]/.test(text[index - 1])) return undefined;
+  const match = BARE_URL_PATTERN.exec(text.slice(index));
+  if (!match) return undefined;
+  const display = trimBareUrl(match[0]);
+  const url = display ? normalizeLinkUrl(display) : undefined;
+  return url ? { text: display, url } : undefined;
+}
+
+function parseInline(text: string, allowLinks = true): InstructionInline[] {
   const nodes: InstructionInline[] = [];
   let buffer = '';
   const flush = () => {
@@ -77,6 +129,24 @@ function parseInline(text: string): InstructionInline[] {
       nodes.push({ kind: 'lineBreak' });
       index += 1;
       continue;
+    }
+    if (allowLinks && char === '[') {
+      const link = parseLinkSyntax(text, index);
+      if (link) {
+        flush();
+        nodes.push(link.node);
+        index = link.end;
+        continue;
+      }
+    }
+    if (allowLinks && (char === 'h' || char === 'H' || char === 'w' || char === 'W')) {
+      const bare = matchBareUrlAt(text, index);
+      if (bare) {
+        flush();
+        nodes.push({ kind: 'link', url: bare.url, children: [{ kind: 'text', text: bare.text }] });
+        index += bare.text.length;
+        continue;
+      }
     }
     if (char === '*') {
       const run = starRunLength(text, index);
