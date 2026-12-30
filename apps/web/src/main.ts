@@ -1399,7 +1399,7 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
       <div class="section-title"><div><p class="eyebrow">MEAL PLAN</p><h2>When does your plan week start?</h2></div><span class="section-icon">▦</span></div>
       <p class="settings-copy">Choose the first day of the week shown on the Plan tab. You can also switch between week and month views there.</p>
       <label class="field-label" for="plan-week-start">First day of the week</label>
-      <select id="plan-week-start" class="text-field">${PLAN_WEEKDAYS.map((day, index) => `<option value="${index}" ${planWeekStartDay() === index ? 'selected' : ''}>${day}</option>`).join('')}</select>
+      <select id="plan-week-start" class="text-field plan-week-start-select">${PLAN_WEEKDAYS.map((day, index) => `<option value="${index}" ${planWeekStartDay() === index ? 'selected' : ''}>${day}</option>`).join('')}</select>
       <button class="button primary" data-action="save-plan-week-start">Save week start</button>
     </section>
     <section class="card settings-card">

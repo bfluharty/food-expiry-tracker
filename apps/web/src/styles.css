@@ -178,6 +178,7 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .text-field, .inline-field input { border: 1px solid #e3e7e0; color: #31483c; background: #fff; border-radius: 8px; height: 42px; width: 100%; padding: 0 12px; outline: 0; font-size: 12px; }
 .text-field:focus, .inline-field input:focus, .search-box:focus-within { border-color: #84aa81; box-shadow: 0 0 0 3px #e6f2e7; }
 .inline-field { display: flex; gap: 12px; align-items: center; max-width: 390px; margin-bottom: 14px; }
+.plan-week-start-select { max-width: 390px; margin-bottom: 14px; }
 .inline-field input { max-width: 115px; }
 .inline-field span { color: #909a92; font-size: 11px; }
 .sync-detail { display: flex; justify-content: space-between; padding: 15px 0; margin-top: 13px; border-top: 1px solid #edf0ea; color: #7d8981; font-size: 11px; }
