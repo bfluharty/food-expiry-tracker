@@ -2934,6 +2934,7 @@ document.addEventListener('click', async (event) => {
       return;
     } else if (action === 'plan-view-recipe' && id) {
       planFlow = undefined;
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       state.tab = 'recipes';
       state.recipeDetailId = id;
       render(); return;
