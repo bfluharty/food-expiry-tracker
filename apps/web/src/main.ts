@@ -607,7 +607,7 @@ function render(): void {
         <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}><span>⌂</span>Overview</button>
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}><span>▤</span>My food</button>
         <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}><span>♡</span>Nutrition</button>
-        <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}><span>▦</span>Recipes</button>
+        <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}><span>📖</span>Recipes</button>
       </nav>
     </section>
   `;
