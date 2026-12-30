@@ -5,6 +5,10 @@ import {
   planWeekDates,
   shiftPlanWeek,
   formatPlanWeekLabel,
+  planMonthStart,
+  planMonthDates,
+  shiftPlanMonth,
+  formatPlanMonthLabel,
   planRecipeSuggestedForSlot,
   planEntriesForSlot,
   planEntryDisplay,
@@ -12,6 +16,8 @@ import {
   planEntryMoved,
   planEntryCopied,
   planLogDate,
+  planShoppingList,
+  shoppingListQuantity,
   recipePerServing,
   type CatalogFood,
   type PlanEntry,
@@ -98,6 +104,46 @@ describe('plan weeks', () => {
   it('formats a week label', () => {
     expect(formatPlanWeekLabel('2026-11-29')).toBe('Nov 29 - Dec 5, 2026');
     expect(formatPlanWeekLabel('2026-12-27')).toBe('Dec 27 - Jan 2, 2027');
+  });
+
+  it('supports configurable week start days', () => {
+    // Tuesday-start weeks: 2026-12-01 is a Tuesday.
+    expect(planWeekStart('2026-12-01', 2)).toBe('2026-12-01');
+    expect(planWeekStart('2026-12-02', 2)).toBe('2026-12-01');
+    // Sunday 2026-11-29 belongs to the Tuesday-start week beginning 2026-11-24.
+    expect(planWeekStart('2026-11-29', 2)).toBe('2026-11-24');
+    expect(planWeekStart('2026-11-30', 2)).toBe('2026-11-24');
+    // Monday-start weeks.
+    expect(planWeekStart('2026-12-01', 1)).toBe('2026-11-30');
+    expect(planWeekStart('2026-11-30', 1)).toBe('2026-11-30');
+    // Week dates still produce seven days from the computed start.
+    expect(planWeekDates(planWeekStart('2026-12-05', 2))).toEqual([
+      '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'
+    ]);
+  });
+});
+
+describe('plan months', () => {
+  it('finds the month start and lists every date', () => {
+    expect(planMonthStart('2026-12-15')).toBe('2026-12-01');
+    expect(planMonthStart('2026-12-01')).toBe('2026-12-01');
+    expect(planMonthDates('2026-12-01')).toHaveLength(31);
+    expect(planMonthDates('2026-12-01')[0]).toBe('2026-12-01');
+    expect(planMonthDates('2026-12-01')[30]).toBe('2026-12-31');
+    // 2026 is not a leap year; 2024 is.
+    expect(planMonthDates('2026-02-01')).toHaveLength(28);
+    expect(planMonthDates('2024-02-01')).toHaveLength(29);
+  });
+
+  it('shifts months across year boundaries', () => {
+    expect(shiftPlanMonth('2026-12-01', 1)).toBe('2027-01-01');
+    expect(shiftPlanMonth('2026-01-01', -1)).toBe('2025-12-01');
+    expect(shiftPlanMonth('2026-06-01', 14)).toBe('2027-08-01');
+  });
+
+  it('formats a month label', () => {
+    expect(formatPlanMonthLabel('2026-12-01')).toBe('December 2026');
+    expect(formatPlanMonthLabel('2027-01-01')).toBe('January 2027');
   });
 });
 
@@ -243,6 +289,126 @@ describe('plan move and copy', () => {
     expect(copied.updatedAt).toBe(later);
     expect(copied.deletedAt).toBeUndefined();
     expect(nutritionSyncRequestError(validRequest([copied]))).toBeUndefined();
+  });
+});
+
+describe('plan shopping list', () => {
+  const milkId = '550e8400-e29b-41d4-a716-446655440005';
+  const subRecipeId = '550e8400-e29b-41d4-a716-446655440006';
+  const milk: CatalogFood = {
+    id: milkId,
+    name: 'Milk',
+    nutrition: {
+      v: 1,
+      source: 'manual',
+      fetchedAt: now,
+      serving: { amount: 240, unit: 'ml', text: '1 cup (240 ml)' },
+      servingsPerContainer: 8,
+      perServing: {}
+    },
+    createdAt: now,
+    updatedAt: now
+  };
+  const bakingSoda: CatalogFood = {
+    id: '550e8400-e29b-41d4-a716-446655440007',
+    name: 'Baking soda',
+    nutrition: {
+      v: 1,
+      source: 'manual',
+      fetchedAt: now,
+      serving: { amount: 1, unit: 'other', text: '1 tsp' },
+      perServing: {}
+    },
+    createdAt: now,
+    updatedAt: now
+  };
+  const foods = new Map([[foodId, food], [milkId, milk], [bakingSoda.id, bakingSoda]]);
+  const subRecipe: Recipe = {
+    id: subRecipeId,
+    name: 'Simple syrup',
+    servings: 4,
+    ingredients: [{ foodId: milkId, servings: 2 }],
+    createdAt: now,
+    updatedAt: now
+  };
+  const nestedRecipe: Recipe = {
+    ...recipe,
+    id: '550e8400-e29b-41d4-a716-446655440008',
+    name: 'Syrup oats',
+    ingredients: [{ recipeId: subRecipeId, servings: 8 }, { foodId: bakingSoda.id, servings: 1 }]
+  };
+  const recipes = new Map([[recipeId, recipe], [subRecipeId, subRecipe], [nestedRecipe.id, nestedRecipe]]);
+
+  it('aggregates one batch of a planned recipe regardless of planned servings', () => {
+    const planned = { ...baseEntry, servings: 10 };
+    const { items, unresolved } = planShoppingList([planned], ['2026-12-01'], foods, recipes);
+    expect(unresolved).toEqual([]);
+    expect(items).toEqual([{
+      foodId,
+      name: 'Oats',
+      servings: 1.5,
+      amount: 60,
+      unit: 'g'
+    }]);
+  });
+
+  it('expands nested recipe ingredients into base foods', () => {
+    const entry: PlanEntry = { ...baseEntry, recipeId: nestedRecipe.id, name: 'Syrup oats' };
+    const { items } = planShoppingList([entry], ['2026-12-01'], foods, recipes);
+    // 8 servings of a 4-serving syrup = 2 batches x 2 milk servings = 4 milk servings.
+    const milkItem = items.find((item) => item.foodId === milkId);
+    expect(milkItem?.servings).toBe(4);
+    expect(milkItem?.containers).toBe(1);
+    expect(milkItem?.servingsPerContainer).toBe(8);
+    expect(items.find((item) => item.foodId === bakingSoda.id)?.servings).toBe(1);
+  });
+
+  it('combines recipe ingredients and direct food entries, sorted by name', () => {
+    const foodEntry: PlanEntry = {
+      id: newId, date: '2026-12-01', slot: 'snack', kind: 'food', foodId: milkId, name: 'Milk', servings: 3, createdAt: now, updatedAt: now
+    };
+    const { items } = planShoppingList([baseEntry, foodEntry], ['2026-12-01'], foods, recipes);
+    expect(items.map((item) => item.name)).toEqual(['Milk', 'Oats']);
+    expect(items[0].servings).toBe(3);
+    expect(items[0].containers).toBe(1);
+  });
+
+  it('only includes entries within the given dates and skips notes and tombstones', () => {
+    const otherDay = { ...baseEntry, id: newId, date: '2026-12-05' };
+    const deleted = { ...baseEntry, deletedAt: later };
+    const note: PlanEntry = { id: planId, date: '2026-12-01', slot: 'lunch', kind: 'note', note: 'Out', createdAt: now, updatedAt: now };
+    const { items } = planShoppingList([otherDay, deleted, note], ['2026-12-01'], foods, recipes);
+    expect(items).toEqual([]);
+  });
+
+  it('reports unresolved recipes, foods, and cycles without failing', () => {
+    const missingRecipe = { ...recipe, id: '550e8400-e29b-41d4-a716-446655440009', name: 'Missing', ingredients: [{ foodId: 'missing-food', servings: 1 }] };
+    const missingRecipes = new Map([...recipes, [missingRecipe.id, missingRecipe]]);
+    const cycleA: Recipe = { ...recipe, id: '550e8400-e29b-41d4-a716-446655440010', name: 'Cycle', ingredients: [{ recipeId: '550e8400-e29b-41d4-a716-446655440011', servings: 1 }] };
+    const cycleB: Recipe = { ...recipe, id: '550e8400-e29b-41d4-a716-446655440011', ingredients: [{ recipeId: cycleA.id, servings: 1 }] };
+    const cyclicRecipes = new Map([...missingRecipes, [cycleA.id, cycleA], [cycleB.id, cycleB]]);
+    const entries: PlanEntry[] = [
+      { ...baseEntry, recipeId: missingRecipe.id, name: 'Missing' },
+      { ...baseEntry, id: newId, recipeId: cycleA.id, name: 'Cycle' },
+      { ...baseEntry, kind: 'food', foodId: 'missing-food', recipeId: undefined, name: 'Ghost' }
+    ];
+    const { items, unresolved } = planShoppingList(entries, ['2026-12-01'], foods, cyclicRecipes);
+    expect(items).toEqual([]);
+    expect(unresolved).toContain('Missing');
+    expect(unresolved).toContain('Cycle');
+    expect(unresolved).toContain('Ghost');
+  });
+
+  it('formats quantities with containers, weights, and serving text', () => {
+    const { items } = planShoppingList([baseEntry], ['2026-12-01'], foods, recipes);
+    const oats = items[0];
+    expect(shoppingListQuantity(oats)).toBe('60 g · 1.5 servings');
+    const milkEntry: PlanEntry = { id: newId, date: '2026-12-01', slot: 'breakfast', kind: 'food', foodId: milkId, name: 'Milk', servings: 20, createdAt: now, updatedAt: now };
+    const milkList = planShoppingList([milkEntry], ['2026-12-01'], foods, recipes);
+    expect(shoppingListQuantity(milkList.items[0])).toBe('≈ 3 containers · 20 servings');
+    const sodaEntry: PlanEntry = { ...milkEntry, foodId: bakingSoda.id, name: 'Baking soda', servings: 2 };
+    const sodaList = planShoppingList([sodaEntry], ['2026-12-01'], foods, recipes);
+    expect(shoppingListQuantity(sodaList.items[0])).toBe('2 servings (1 tsp)');
   });
 });
 

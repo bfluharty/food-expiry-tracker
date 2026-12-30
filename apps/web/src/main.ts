@@ -51,6 +51,10 @@ import {
   planWeekDates,
   shiftPlanWeek,
   formatPlanWeekLabel,
+  planMonthStart,
+  planMonthDates,
+  shiftPlanMonth,
+  formatPlanMonthLabel,
   planRecipeSuggestedForSlot,
   planEntriesForSlot,
   planEntryDisplay,
@@ -58,6 +62,8 @@ import {
   planEntryMoved,
   planEntryCopied,
   planLogDate,
+  planShoppingList,
+  shoppingListQuantity,
   todayInTimezone,
   scaleUsdaPer100g,
   LOG_MEALS,
@@ -239,7 +245,8 @@ const settingKeys = {
   endpoint: 'food-expiry.sync-endpoint',
   secret: 'food-expiry.sync-secret',
   lookupEndpoint: 'food-expiry.lookup-endpoint',
-  lastSync: 'food-expiry.last-sync'
+  lastSync: 'food-expiry.last-sync',
+  planWeekStart: 'food-expiry.plan-week-start'
 };
 const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes' | 'plan' };
 const activeFormDraftKey = 'food-expiry.active-form-draft';
@@ -326,8 +333,10 @@ const recipeFilters = {
   sort: 'az' as RecipeSortKey
 };
 let recipeDetailEntryId: string | undefined;
-let planWeekAnchor: string | undefined;
+let planAnchor: string | undefined;
+let planViewMode: 'week' | 'month' = 'week';
 let planScrollPending = false;
+const PLAN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 interface PlanFlowState {
   stage: 'actions' | 'items' | 'servings' | 'move' | 'edit' | 'copy';
   date: string;
@@ -624,7 +633,7 @@ function render(): void {
           <span class="banner-arrow">→</span>
         </button>` : ''}
       <div class="page-heading">
-        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : state.tab === 'recipes' ? 'Recipes' : state.tab === 'plan' ? 'Meal plan' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : state.tab === 'recipes' ? `${state.recipes.filter((recipe) => !recipe.deletedAt).length} ${state.recipes.filter((recipe) => !recipe.deletedAt).length === 1 ? 'recipe' : 'recipes'}` : state.tab === 'plan' ? formatPlanWeekLabel(planWeekAnchor ?? planWeekStart(planToday())) : 'A little planning makes a lot of difference.'}</p></div>
+        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : state.tab === 'recipes' ? 'Recipes' : state.tab === 'plan' ? 'Meal plan' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : state.tab === 'recipes' ? `${state.recipes.filter((recipe) => !recipe.deletedAt).length} ${state.recipes.filter((recipe) => !recipe.deletedAt).length === 1 ? 'recipe' : 'recipes'}` : state.tab === 'plan' ? planPeriodLabel() : 'A little planning makes a lot of difference.'}</p></div>
         ${state.tab === 'nutrition'
           ? '<div class="page-heading-actions"><button class="button primary" data-action="log-food">Log food</button><button class="button primary add-button" data-action="add"><span>Add food</span></button></div>'
           : state.tab === 'recipes'
@@ -1021,8 +1030,28 @@ function planToday(): string {
   return todayInTimezone();
 }
 
+/** Configured first day of the plan week (0 = Sunday … 6 = Saturday); defaults to Tuesday. */
+function planWeekStartDay(): number {
+  const parsed = Number(localStorage.getItem(settingKeys.planWeekStart));
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 6 ? parsed : 2;
+}
+
+function planAnchorDate(): string {
+  return planAnchor ?? planToday();
+}
+
 function currentPlanWeekStart(): string {
-  return planWeekAnchor ?? planWeekStart(planToday());
+  return planWeekStart(planAnchorDate(), planWeekStartDay());
+}
+
+function currentPlanMonthStart(): string {
+  return planMonthStart(planAnchorDate());
+}
+
+function planPeriodLabel(): string {
+  return planViewMode === 'month'
+    ? formatPlanMonthLabel(currentPlanMonthStart())
+    : formatPlanWeekLabel(currentPlanWeekStart());
 }
 
 function formatPlanDay(date: string): string {
@@ -1040,8 +1069,9 @@ function planItemHtml(entry: PlanEntry, foods: Map<string, CatalogFood>, recipes
 }
 
 function renderPlanPage(): string {
-  const weekStart = currentPlanWeekStart();
-  const dates = planWeekDates(weekStart);
+  const isMonth = planViewMode === 'month';
+  const periodStart = isMonth ? currentPlanMonthStart() : currentPlanWeekStart();
+  const dates = isMonth ? planMonthDates(periodStart) : planWeekDates(periodStart);
   const today = planToday();
   const foods = new Map(state.foods.map((food) => [food.id, food]));
   const recipes = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
@@ -1055,15 +1085,35 @@ function renderPlanPage(): string {
     }).join('');
     return `<section class="plan-day${date === today ? ' today' : ''}"><h3 class="plan-day-heading"><span>${formatPlanDay(date)}</span>${date === today ? '<em>Today</em>' : ''}</h3>${slots}</section>`;
   }).join('');
+  const periodNoun = isMonth ? 'month' : 'week';
   return `<section class="card plan-week-card">
     <div class="plan-week-header">
-      <button type="button" class="button secondary" data-action="plan-prev-week" aria-label="Previous week">‹</button>
-      <strong>${formatPlanWeekLabel(weekStart)}</strong>
-      <button type="button" class="button secondary" data-action="plan-next-week" aria-label="Next week">›</button>
-      <button type="button" class="button secondary" data-action="plan-this-week">This week</button>
+      <button type="button" class="button secondary" data-action="plan-prev" aria-label="Previous ${periodNoun}">‹</button>
+      <strong>${isMonth ? formatPlanMonthLabel(periodStart) : formatPlanWeekLabel(periodStart)}</strong>
+      <button type="button" class="button secondary" data-action="plan-next" aria-label="Next ${periodNoun}">›</button>
+      <button type="button" class="button secondary" data-action="plan-current">This ${periodNoun}</button>
+      <span class="plan-view-toggle">
+        <button type="button" class="chip ${isMonth ? '' : 'active'}" data-action="plan-view" data-view="week">Week</button>
+        <button type="button" class="chip ${isMonth ? 'active' : ''}" data-action="plan-view" data-view="month">Month</button>
+      </span>
     </div>
     <div class="plan-week">${days}</div>
-    ${hasEntries ? '' : '<p class="plan-week-hint">Nothing planned this week — use Add on any slot to plan meals, foods, or notes.</p>'}
+    ${hasEntries ? '' : `<p class="plan-week-hint">Nothing planned this ${periodNoun} — use Add on any slot to plan meals, foods, or notes.</p>`}
+  </section>
+  ${renderShoppingList(dates, periodStart, isMonth)}`;
+}
+
+function renderShoppingList(dates: string[], periodStart: string, isMonth: boolean): string {
+  const { foods, recipes } = planLookups();
+  const { items, unresolved } = planShoppingList(state.planEntries, dates, foods, recipes);
+  const periodLabel = isMonth ? formatPlanMonthLabel(periodStart) : formatPlanWeekLabel(periodStart);
+  const rows = items.map((item) =>
+    `<div class="shopping-row"><span class="shopping-name">${escapeHtml(item.name)}</span><span class="shopping-qty">${escapeHtml(shoppingListQuantity(item))}</span></div>`
+  ).join('');
+  return `<section class="card shopping-card">
+    <div class="section-title"><div><p class="eyebrow">SHOPPING LIST</p><h2>${escapeHtml(periodLabel)}</h2></div></div>
+    ${rows || '<p class="empty-note">Nothing to buy for this period.</p>'}
+    ${unresolved.length ? `<p class="shopping-unresolved">Couldn't expand: ${unresolved.map(escapeHtml).join(', ')}</p>` : ''}
   </section>`;
 }
 
@@ -1344,6 +1394,13 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
       <label class="field-label" for="alert-window">Alert window in days</label>
       <div class="inline-field"><input id="alert-window" type="number" min="1" max="3650" value="${alertWindow()}" /><span>days before expiration</span></div>
       <button class="button primary" data-action="save-window">Save alert window</button>
+    </section>
+    <section class="card settings-card">
+      <div class="section-title"><div><p class="eyebrow">MEAL PLAN</p><h2>When does your plan week start?</h2></div><span class="section-icon">▦</span></div>
+      <p class="settings-copy">Choose the first day of the week shown on the Plan tab. You can also switch between week and month views there.</p>
+      <label class="field-label" for="plan-week-start">First day of the week</label>
+      <select id="plan-week-start" class="text-field">${PLAN_WEEKDAYS.map((day, index) => `<option value="${index}" ${planWeekStartDay() === index ? 'selected' : ''}>${day}</option>`).join('')}</select>
+      <button class="button primary" data-action="save-plan-week-start">Save week start</button>
     </section>
     <section class="card settings-card">
       <div class="section-title"><div><p class="eyebrow">DEVICE SYNC</p><h2>Keep your devices in sync</h2></div><span class="section-icon">↻</span></div>
@@ -2887,13 +2944,19 @@ document.addEventListener('click', async (event) => {
       recipeEditorState.instructionsMode = mode;
       showRecipeEditor();
       return;
-    } else if (action === 'plan-prev-week' || action === 'plan-next-week') {
-      planWeekAnchor = shiftPlanWeek(currentPlanWeekStart(), action === 'plan-next-week' ? 1 : -1);
+    } else if (action === 'plan-prev' || action === 'plan-next') {
+      const direction = action === 'plan-next' ? 1 : -1;
+      planAnchor = planViewMode === 'month'
+        ? shiftPlanMonth(currentPlanMonthStart(), direction)
+        : shiftPlanWeek(currentPlanWeekStart(), direction);
       planScrollPending = true;
       render(); return;
-    } else if (action === 'plan-this-week') {
-      planWeekAnchor = planWeekStart(planToday());
+    } else if (action === 'plan-current') {
+      planAnchor = planToday();
       planScrollPending = true;
+      render(); return;
+    } else if (action === 'plan-view' && (button.dataset.view === 'week' || button.dataset.view === 'month')) {
+      planViewMode = button.dataset.view;
       render(); return;
     } else if (action === 'plan-add' && button.dataset.date && button.dataset.slot) {
       openPlanAdd(button.dataset.date, button.dataset.slot as PlanSlot); return;
@@ -3435,6 +3498,11 @@ document.addEventListener('click', async (event) => {
       if (!Number.isInteger(value) || value < 1 || value > 3650) throw new Error('Alert window must be a whole number between 1 and 3650.');
       localStorage.setItem(settingKeys.window, String(value));
       state.notice = `Your default alert window is now ${value} days.`;
+    } else if (action === 'save-plan-week-start') {
+      const value = Number(document.querySelector<HTMLSelectElement>('#plan-week-start')?.value);
+      if (!Number.isInteger(value) || value < 0 || value > 6) throw new Error('Choose a valid day of the week.');
+      localStorage.setItem(settingKeys.planWeekStart, String(value));
+      state.notice = `Plan weeks now start on ${PLAN_WEEKDAYS[value]}.`;
     } else if (action === 'save-sync') {
       const endpoint = document.querySelector<HTMLInputElement>('#sync-endpoint')?.value.trim() ?? '';
       const lookupEndpoint = document.querySelector<HTMLInputElement>('#lookup-endpoint')?.value.trim() ?? '';
