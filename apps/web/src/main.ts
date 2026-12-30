@@ -616,7 +616,7 @@ function render(): void {
       </div>
     </header>
     <section class="page">
-      ${state.updateAvailable ? '<div class="notice update-notice" role="status"><span>A Pantry update is ready. Restart to use the latest version.</span><button class="button secondary" data-action="apply-update">Restart to update</button><button class="update-later" data-action="dismiss-update" aria-label="Dismiss update notice">Later</button></div>' : ''}
+      ${state.updateAvailable ? '<div class="notice update-notice" role="status"><span>A Pantry update is ready. Restart to use the latest version.</span><button class="button primary" data-action="apply-update">Restart to update</button><button class="update-later" data-action="dismiss-update" aria-label="Dismiss update notice">Later</button></div>' : ''}
       ${expiring.length || expired.length ? `
         <button class="alert-banner" data-action="show-attention">
           <span class="alert-icon">!</span>
@@ -759,7 +759,7 @@ function renderItems(active: FoodItem[]): string {
         <label class="status-filter"><input id="expired-filter" type="checkbox" ${state.expiredOnly ? 'checked' : ''} /><span>Expired</span></label>
         <label class="status-filter"><input id="missing-nutrition-filter" type="checkbox" ${state.missingNutrition ? 'checked' : ''} /><span>Missing nutrition</span></label>
       </div>
-      <div class="filter-actions"><button class="button secondary" data-action="import">↑ Import CSV</button><button class="button secondary" data-action="export">↓ Export CSV</button></div>
+      <div class="filter-actions"><button class="button secondary" data-action="export">↓ Export CSV</button><button class="button primary" data-action="import">↑ Import CSV</button></div>
     </section>
     <div id="csv-errors"></div>
     <section class="card pantry-list">
@@ -827,7 +827,7 @@ function renderNutrition(): string {
     const copyButton = canCopyEntries
       ? `<button class="text-button" data-action="copy-log" data-id="${escapeHtml(entry.id)}"${copyDisabledReason ? ` disabled title="${escapeHtml(copyDisabledReason)}"` : ''}>Copy</button>`
       : '';
-    return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="text-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
+    return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
   };
   const macroDefs = ([
     ['calories', 'Calories'],
@@ -864,7 +864,7 @@ function renderNutrition(): string {
   ];
   return `
     <div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>
-    ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}
+    ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button secondary" data-action="settings">Open Settings</button></section>' : groups}
     <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
     ${renderHistory(profile, tracked)}`;
 }
@@ -1002,8 +1002,8 @@ function renderRecipeDetailPage(recipeId: string): string {
     ${recipe.instructions?.trim() ? `<section class="recipe-detail-section"><p class="eyebrow">INSTRUCTIONS</p><div id="recipe-instructions-body" class="recipe-instructions rendered-instructions"></div></section>` : ''}
     <div class="dialog-actions recipe-detail-actions">
       <button type="button" class="button secondary" data-action="edit-recipe-page" data-id="${escapeHtml(recipe.id)}">Edit</button>
-      <button type="button" class="button secondary" data-action="delete-recipe-page" data-id="${escapeHtml(recipe.id)}">Delete</button>
-      <button type="button" class="button secondary" data-action="add-recipe-to-plan" data-id="${escapeHtml(recipe.id)}">Add to plan</button>
+      <button type="button" class="button danger" data-action="delete-recipe-page" data-id="${escapeHtml(recipe.id)}">Delete</button>
+      <button type="button" class="button primary" data-action="add-recipe-to-plan" data-id="${escapeHtml(recipe.id)}">Add to plan</button>
       <button type="button" class="button primary" data-action="log-recipe-page" data-id="${escapeHtml(recipe.id)}">Log</button>
     </div>
   </section>`;
@@ -1155,15 +1155,24 @@ function renderPlanDialog(): void {
     const logReason = entry.kind === 'note' ? '' : logState.reason;
     const isRecipe = entry.kind === 'recipe';
     const canViewRecipe = isRecipe && display.resolved;
+    const logButton = entry.kind === 'note'
+      ? ''
+      : `<button type="button" class="button primary" data-action="plan-log" data-id="${escapeHtml(entry.id)}" ${canLog ? '' : 'disabled'} title="${escapeHtml(logReason ?? '')}">Log</button>`;
     dialog.innerHTML = planDialogShell(
       `${formatPlanDay(entry.date)} · ${PLAN_SLOT_LABELS[entry.slot]}`,
-      `<p class="plan-action-name">${escapeHtml(display.name)}${display.deleted ? ' (deleted)' : ''}</p>`,
-      `<button type="button" class="button secondary" data-action="plan-edit-item" ${entry.kind === 'note' ? 'data-note="1"' : ''}>${entry.kind === 'note' ? 'Edit note' : 'Edit servings'}</button>
-       <button type="button" class="button secondary" data-action="plan-move-item">Move</button>
-       <button type="button" class="button secondary" data-action="plan-copy-item">Copy</button>
-       ${isRecipe ? `<button type="button" class="button secondary" data-action="plan-view-recipe" data-id="${escapeHtml(entry.recipeId ?? '')}" ${canViewRecipe ? '' : 'disabled'}>View recipe</button>` : ''}
-       <button type="button" class="button secondary plan-danger" data-action="plan-remove-item" data-id="${escapeHtml(entry.id)}">Remove</button>
-       <button type="button" class="button primary" data-action="plan-log" data-id="${escapeHtml(entry.id)}" ${canLog ? '' : 'disabled'} title="${escapeHtml(logReason ?? '')}">Log</button>`
+      `<p class="plan-action-name">${escapeHtml(display.name)}${display.deleted ? ' (deleted)' : ''}</p>
+       <div class="plan-action-groups">
+         <section class="plan-action-section" aria-label="Plan actions">
+           <p class="eyebrow">PLAN ACTIONS</p>
+           <div class="plan-action-grid">
+             <button type="button" class="button secondary" data-action="plan-edit-item" ${entry.kind === 'note' ? 'data-note="1"' : ''}>${entry.kind === 'note' ? 'Edit note' : 'Edit servings'}</button>
+             <button type="button" class="button secondary" data-action="plan-move-item">Move</button>
+             <button type="button" class="button secondary" data-action="plan-copy-item">Copy</button>
+           </div>
+         </section>
+         ${isRecipe ? `<section class="plan-action-section" aria-label="Recipe actions"><p class="eyebrow">RECIPE</p><button type="button" class="button secondary plan-recipe-action" data-action="plan-view-recipe" data-id="${escapeHtml(entry.recipeId ?? '')}" ${canViewRecipe ? '' : 'disabled'}>View recipe</button></section>` : ''}
+       </div>`,
+      `<button type="button" class="button danger" data-action="plan-remove-item" data-id="${escapeHtml(entry.id)}">Delete</button>${logButton}`
     );
     openDialog(dialog);
     return;
@@ -1204,16 +1213,17 @@ function renderPlanDialog(): void {
   if ((flow.stage === 'move' || flow.stage === 'copy') && flow.entry) {
     const entry = flow.entry;
     const isMove = flow.stage === 'move';
+    const formId = isMove ? 'plan-move-form' : 'plan-copy-form';
     dialog.innerHTML = planDialogShell(
       `${isMove ? 'Move' : 'Copy'} ${entry.kind === 'note' ? 'note' : 'item'}`,
-      `<form id="plan-copy-form">
+      `<form id="${formId}">
         <p class="settings-copy">${escapeHtml(planEntryDisplay(entry, foods, recipes).name)}</p>
         <label class="field-label" for="plan-date">Date</label>
         <input id="plan-date" class="text-field" type="date" value="${entry.date}" required />
         <label class="field-label" for="plan-slot-select">Meal</label>
         <select id="plan-slot-select" class="text-field">${PLAN_SLOTS.map((slot) => `<option value="${slot}" ${entry.slot === slot ? 'selected' : ''}>${PLAN_SLOT_LABELS[slot]}</option>`).join('')}</select>
       </form>`,
-      `<button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button><button type="submit" form="plan-copy-form" class="button primary">Copy</button>`
+      `<button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button><button type="submit" form="${formId}" class="button primary">${isMove ? 'Move' : 'Copy'}</button>`
     );
     openDialog(dialog);
     return;
@@ -1325,7 +1335,7 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
       <p class="settings-copy">Set the default number of days before expiration. Individual food items can override this.</p>
       <label class="field-label" for="alert-window">Alert window in days</label>
       <div class="inline-field"><input id="alert-window" type="number" min="1" max="3650" value="${alertWindow()}" /><span>days before expiration</span></div>
-      <button class="button secondary" data-action="save-window">Save alert window</button>
+      <button class="button primary" data-action="save-window">Save alert window</button>
     </section>
     <section class="card settings-card">
       <div class="section-title"><div><p class="eyebrow">DEVICE SYNC</p><h2>Keep your devices in sync</h2></div><span class="section-icon">↻</span></div>
@@ -1334,14 +1344,14 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
       <label class="field-label" for="lookup-endpoint">Barcode lookup endpoint URL</label><input id="lookup-endpoint" class="text-field" type="url" autocomplete="url" placeholder="https://…lambda-url…on.aws" value="${escapeHtml(lookupEndpoint)}" />
       <label class="field-label" for="sync-secret">Shared sync secret</label><input id="sync-secret" class="text-field" type="password" autocomplete="new-password" placeholder="Enter once; leave blank to keep the saved secret" />
       <div class="sync-detail"><span>Last synced</span><strong>${lastSync ? `${escapeHtml(new Date(lastSync).toLocaleString())}${stale ? ' · Stale' : ''}` : 'Never'}</strong></div>
-      <div class="sync-buttons settings-sync-actions"><button class="button secondary" data-action="save-sync">Save sync settings</button><button class="button primary" data-action="sync-now" ${state.syncing ? 'disabled' : ''}>${state.syncing ? 'Syncing…' : '↻ Sync now'}</button></div>
+      <div class="sync-buttons settings-sync-actions"><button class="button primary" data-action="save-sync">Save sync settings</button><button class="button primary" data-action="sync-now" ${state.syncing ? 'disabled' : ''}>${state.syncing ? 'Syncing…' : '↻ Sync now'}</button></div>
       <p class="privacy-note">Sync is best-effort. The app always works offline with local data.</p>
       <p class="privacy-note">Nutrition sources: <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central (CC0)</a> and <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts (ODbL)</a>.</p>
     </section>
     <section class="card settings-card safety-card">
       <div class="section-title"><div><p class="eyebrow">YOUR DATA</p><h2>Keep a copy of your pantry</h2></div><span class="section-icon">↓</span></div>
       <p class="settings-copy">Export a CSV backup at any time. Clearing browser data or losing your phone can remove unsynced items.</p>
-      <div class="sync-buttons"><button class="button secondary" data-action="export">↓ Export CSV backup</button><button class="button secondary" data-action="export-nutrition">↓ Export nutrition JSON</button><button class="button secondary" data-action="import-nutrition">↑ Import nutrition JSON</button><button class="button secondary" data-action="persist">Protect local storage</button></div>
+      <div class="sync-buttons settings-data-actions"><button class="button secondary" data-action="export">↓ Export CSV backup</button><button class="button secondary" data-action="export-nutrition">↓ Export nutrition JSON</button><button class="button secondary" data-action="persist">Protect local storage</button><button class="button primary" data-action="import-nutrition">↑ Import nutrition JSON</button></div>
       <p id="storage-status" class="privacy-note">${escapeHtml(state.persistStatus)}</p>
     </section>`;
 }
@@ -1558,9 +1568,9 @@ function showDeleteConfirmation(id: string): void {
   state.editingId = undefined;
   dialog.innerHTML = `
     <section class="delete-confirmation" aria-labelledby="delete-confirmation-title">
-      <div class="dialog-heading"><div><p class="eyebrow">REMOVE FROM YOUR PANTRY</p><h2 id="delete-confirmation-title">Delete this food?</h2></div><button type="button" class="close-button" data-action="cancel-delete" aria-label="Close">×</button></div>
+      <div class="dialog-heading"><div><p class="eyebrow">DELETE FROM YOUR PANTRY</p><h2 id="delete-confirmation-title">Delete this food?</h2></div><button type="button" class="close-button" data-action="cancel-delete" aria-label="Close">×</button></div>
       <p class="settings-copy">Are you sure you want to delete <strong>${escapeHtml(item.name)}</strong>? You can undo this from the confirmation message.</p>
-      <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-delete">Keep item</button><button type="button" class="button danger" data-action="confirm-delete" data-id="${escapeHtml(id)}">Delete food</button></div>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-delete">Cancel</button><button type="button" class="button danger" data-action="confirm-delete" data-id="${escapeHtml(id)}">Delete food</button></div>
     </section>`;
   openDialog(dialog);
   dialog.querySelector<HTMLButtonElement>('[data-action="cancel-delete"]')?.focus();
@@ -1574,11 +1584,11 @@ function showUsedConfirmation(id: string): void {
   const removesLastItem = item.quantity === 1;
   dialog.innerHTML = `
     <section class="delete-confirmation" aria-labelledby="used-confirmation-title">
-      <div class="dialog-heading"><div><p class="eyebrow">UPDATE YOUR PANTRY</p><h2 id="used-confirmation-title">${removesLastItem ? 'Remove the last item?' : 'Mark one as used?'}</h2></div><button type="button" class="close-button" data-action="cancel-used" aria-label="Close">×</button></div>
+      <div class="dialog-heading"><div><p class="eyebrow">UPDATE YOUR PANTRY</p><h2 id="used-confirmation-title">Mark one as used?</h2></div><button type="button" class="close-button" data-action="cancel-used" aria-label="Close">×</button></div>
       <p class="settings-copy">${removesLastItem
-        ? `This is your last <strong>${escapeHtml(item.name)}</strong>. Using it will remove it from your pantry.`
+        ? `This is your last <strong>${escapeHtml(item.name)}</strong>. Marking it used will make it no longer appear in your pantry.`
         : `Are you sure you want to subtract one <strong>${escapeHtml(item.name)}</strong> from your pantry?`}</p>
-      <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-used">Cancel</button><button type="button" class="button ${removesLastItem ? 'danger' : 'primary'}" data-action="confirm-used" data-id="${escapeHtml(id)}">${removesLastItem ? 'Remove food' : 'Use one'}</button></div>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-action="cancel-used">Cancel</button><button type="button" class="button primary" data-action="confirm-used" data-id="${escapeHtml(id)}">Use one</button></div>
     </section>`;
   openDialog(dialog);
   dialog.querySelector<HTMLButtonElement>('[data-action="cancel-used"]')?.focus();
@@ -1924,7 +1934,7 @@ function showGoalsDialog(profile?: Profile): void {
 }
 
 function logFoodRowHtml(food: CatalogFood, detail?: string): string {
-  return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><small>${escapeHtml(detail ?? food.category ?? 'Catalog food')}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-food" data-id="${escapeHtml(food.id)}">Edit</button><button type="button" class="text-button" data-action="delete-food" data-id="${escapeHtml(food.id)}">Delete</button></div></div>`;
+  return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><small>${escapeHtml(detail ?? food.category ?? 'Catalog food')}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-food" data-id="${escapeHtml(food.id)}">Edit</button><button type="button" class="button danger compact-button" data-action="delete-food" data-id="${escapeHtml(food.id)}">Delete</button></div></div>`;
 }
 
 function renderLogFoodsBody(search: string): string {
@@ -1975,7 +1985,7 @@ function renderLogRecipesBody(search: string): string {
         ? `${formatNutrientValue('calories', calc.perServing.calories)} cal/serving`
         : 'No nutrition data';
     const cuisineType = `${recipeCuisine(recipe)}${recipe.type ? ` · ${recipe.type}` : ''}`;
-    return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)}</strong><small>${escapeHtml(cuisineType)} · ${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} · ${meta}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-recipe" data-id="${escapeHtml(recipe.id)}">Edit</button><button type="button" class="text-button" data-action="delete-recipe" data-id="${escapeHtml(recipe.id)}">Delete</button></div></div>`;
+    return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)}</strong><small>${escapeHtml(cuisineType)} · ${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} · ${meta}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-recipe" data-id="${escapeHtml(recipe.id)}">Edit</button><button type="button" class="button danger compact-button" data-action="delete-recipe" data-id="${escapeHtml(recipe.id)}">Delete</button></div></div>`;
   }).join('')}</div>`;
 }
 
@@ -2278,7 +2288,7 @@ function showRecipeEditor(): void {
           <div class="recipe-ingredient-row" data-index="${index}">
             <span class="recipe-ingredient-name">${nameHtml}</span>
             <input class="text-field recipe-ingredient-servings" type="number" min="0.001" max="1000" step="any" data-ingredient-index="${index}" value="${ing.servings}" aria-label="Servings for ${label ? label : 'ingredient'}" required />
-            <button type="button" class="mini-button delete" data-action="remove-recipe-ingredient" data-index="${index}" aria-label="Remove ingredient">×</button>
+            <button type="button" class="mini-button delete" data-action="remove-recipe-ingredient" data-index="${index}" aria-label="Delete ingredient">×</button>
           </div>`;
       }).join('')
     : '<p class="empty-note">No ingredients added yet.</p>';
@@ -2323,8 +2333,8 @@ function showRecipeEditor(): void {
       <div class="recipe-ingredients-header">
         <h3>Ingredients</h3>
         <div class="recipe-ingredients-actions">
-          <button type="button" class="button secondary" data-action="recipe-add-ingredient">+ Add saved ingredient</button>
-          <button type="button" class="button secondary" data-action="recipe-new-ingredient">+ Add new ingredient</button>
+          <button type="button" class="button primary" data-action="recipe-add-ingredient">+ Add saved ingredient</button>
+          <button type="button" class="button primary" data-action="recipe-new-ingredient">+ Add new ingredient</button>
         </div>
       </div>
       <div class="recipe-ingredients-list">${ingredientsHtml}</div>
@@ -2950,15 +2960,15 @@ document.addEventListener('click', async (event) => {
     } else if (action === 'plan-remove-item' && planFlow?.entry) {
       const entry = planFlow.entry;
       const display = planEntryDisplay(entry, planLookups().foods, planLookups().recipes);
-      if (!window.confirm(`Remove "${display.name}" from the plan?`)) return;
-      setBusy('Removing…');
+      if (!window.confirm(`Delete "${display.name}" from the plan?`)) return;
+      setBusy('Deleting…');
       const now = new Date().toISOString();
       await repository.savePlanEntry({ ...entry, deletedAt: now, updatedAt: now });
       planFlow = undefined;
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       await reload();
       scheduleSync();
-      state.notice = 'Plan item removed.';
+      state.notice = 'Plan item deleted.';
       syncAppNotice();
       return;
     } else if (action === 'add-recipe-to-plan' && id) {
@@ -3464,11 +3474,11 @@ document.addEventListener('click', async (event) => {
       setBusy('Deleting…');
       await repository.delete(id);
       scheduleSync();
-      state.notice = `Removed ${item.name} from your pantry.`;
+      state.notice = `Deleted ${item.name} from your pantry.`;
       await reload();
       const toast = document.querySelector<HTMLElement>('#toast');
       if (toast) {
-        toast.innerHTML = `Removed ${escapeHtml(item.name)} <button data-action="undo" data-id="${escapeHtml(id)}">Undo</button>`;
+        toast.innerHTML = `Deleted ${escapeHtml(item.name)} <button data-action="undo" data-id="${escapeHtml(id)}">Undo</button>`;
         toast.classList.add('visible');
       }
       window.setTimeout(() => document.querySelector('#toast')?.classList.remove('visible'), 5000);
@@ -3481,7 +3491,7 @@ document.addEventListener('click', async (event) => {
       if (item.quantity <= 1) await repository.delete(id);
       else await repository.update(id, { ...item, quantity: item.quantity - 1 });
       scheduleSync();
-      state.notice = item.quantity <= 1 ? `${item.name} was removed from your pantry.` : `One ${item.name} marked as used.`;
+      state.notice = `${item.name} marked as used.`;
     } else if (action === 'undo' && id) {
       const item = state.items.find((candidate) => candidate.id === id);
       if (item) {

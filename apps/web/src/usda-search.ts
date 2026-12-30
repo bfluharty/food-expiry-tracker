@@ -238,7 +238,7 @@ export function openUsdaSearchDialog(options: UsdaSearchOptions): { close: () =>
       <p class="settings-copy">A food from this USDA record already exists in your catalog.</p>
       <div class="dialog-actions">
         <button type="button" class="button secondary" data-usda="cancel">Cancel</button>
-        <button type="button" class="button primary" data-usda="open-existing">Open existing</button>
+        <button type="button" class="button secondary" data-usda="open-existing">Open existing</button>
       </div>`;
   }
 

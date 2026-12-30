@@ -52,6 +52,7 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .button.secondary:hover { background: #f1f5ef; }
 .button.danger { color: #fff; background: #a8433c; }
 .button.danger:hover { background: #89362f; }
+.button.compact-button { min-height: 32px; padding: 0 10px; font-size: 11px; }
 .add-button { min-width: 130px; }
 .alert-banner { display: flex; width: 100%; align-items: center; gap: 12px; border: 1px solid #f1d7ad; background: #fff7e9; color: #714f1e; text-align: left; border-radius: 12px; padding: 14px 18px; }
 .alert-icon { width: 27px; height: 27px; flex: none; display: grid; place-items: center; background: #f6e5c7; border-radius: 50%; font-weight: 800; }
@@ -94,7 +95,8 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .food-row:hover .row-actions { opacity: 1; }
 .mini-button { border: 0; width: 27px; height: 27px; border-radius: 7px; background: transparent; color: #62736a; font-size: 15px; }
 .mini-button:hover { background: #eef3ed; }
-.mini-button.delete:hover { background: #fff0ef; color: #a84239; }
+.mini-button.delete { background: #fff0ef; color: #a84239; }
+.mini-button.delete:hover { background: #a8433c; color: #fff; }
 .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 23px 0 16px; }
 .stat-card { appearance: none; width: 100%; min-height: 125px; border-radius: 13px; padding: 17px 19px; border: 1px solid transparent; text-align: left; font: inherit; cursor: pointer; transition: transform .15s, box-shadow .15s; }
 .stat-card:hover { transform: translateY(-2px); box-shadow: 0 5px 16px #183c3114; }
@@ -151,7 +153,7 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .search-box > span { font-size: 19px; }
 .search-box input, .select-box select { width: 100%; border: 0; outline: 0; color: #516158; background: transparent; font-size: 11px; }
 .select-box { height: 39px; min-width: 145px; border: 1px solid #e8ebe4; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; }
-.filter-actions { display: flex; gap: 7px; }
+.filter-actions { display: flex; justify-content: flex-end; gap: 7px; margin-left: auto; }
 .filter-actions .button { min-height: 38px; padding: 0 10px; font-size: 10px; }
 .status-filters { display: flex; align-items: center; gap: 12px; padding: 0 3px; }
 .status-filter { display: flex; align-items: center; gap: 6px; color: #516158; font-size: 11px; white-space: nowrap; cursor: pointer; }
@@ -463,7 +465,7 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
 .recipe-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--mint); color: var(--forest); font-size: 10px; font-weight: 700; vertical-align: middle; }
 .entry-name-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .recipe-ingredients-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 16px 0 8px; flex-wrap: wrap; }
-.recipe-ingredients-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.recipe-ingredients-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 .recipe-ingredients-header h3 { margin: 0; font: 700 14px Manrope, sans-serif; color: #293d34; }
 .recipe-ingredients-list { display: grid; gap: 8px; margin-bottom: 14px; }
 .recipe-ingredient-row { display: grid; grid-template-columns: 1fr 84px auto; gap: 8px; align-items: center; }
@@ -614,7 +616,11 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
 .plan-pick strong { display: block; font-size: 13px; color: #31483c; }
 .plan-pick small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
 .plan-action-name { font-size: 14px; font-weight: 700; color: #293d34; margin: 0 0 12px; }
-.plan-danger { color: #a8433c; }
+.plan-action-groups { display: grid; gap: 12px; }
+.plan-action-section + .plan-action-section { border-top: 1px solid var(--line); padding-top: 12px; }
+.plan-action-section .eyebrow { margin-bottom: 7px; }
+.plan-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.plan-action-grid .button, .plan-recipe-action { width: 100%; min-width: 0; text-align: left; }
 @media (min-width: 900px) {
   .plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .plan-day { border-bottom: 0; border-right: 1px solid #eef1ec; }
@@ -624,5 +630,6 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
   .plan-slot-label { writing-mode: horizontal-tb; }
 }
 .settings-sync-actions { justify-content: flex-end; }
+.settings-data-actions { justify-content: flex-end; }
 .plan-pick { margin-bottom: 0; width: 100%; font: inherit; text-align: left; cursor: pointer; background: #fff; }
 .plan-pick:hover { background: #f6f8f4; }
