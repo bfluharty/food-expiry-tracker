@@ -211,7 +211,9 @@ export async function openBarcodeScanner(options: BarcodeScannerOptions): Promis
       const detectorConstructor = (globalThis as unknown as {
         BarcodeDetector?: BarcodeDetectorConstructor;
       }).BarcodeDetector;
-      if (detectorConstructor) {
+      const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (detectorConstructor && !isIOS) {
         const detector = new detectorConstructor({
           formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
         });

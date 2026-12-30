@@ -1161,9 +1161,9 @@ function renderPlanDialog(): void {
       `<button type="button" class="button secondary" data-action="plan-edit-item" ${entry.kind === 'note' ? 'data-note="1"' : ''}>${entry.kind === 'note' ? 'Edit note' : 'Edit servings'}</button>
        <button type="button" class="button secondary" data-action="plan-move-item">Move</button>
        <button type="button" class="button secondary" data-action="plan-copy-item">Copy</button>
-       <button type="button" class="button primary" data-action="plan-log" data-id="${escapeHtml(entry.id)}" ${canLog ? '' : 'disabled'} title="${escapeHtml(logReason ?? '')}">Log</button>
        ${isRecipe ? `<button type="button" class="button secondary" data-action="plan-view-recipe" data-id="${escapeHtml(entry.recipeId ?? '')}" ${canViewRecipe ? '' : 'disabled'}>View recipe</button>` : ''}
-       <button type="button" class="button secondary plan-danger" data-action="plan-remove-item" data-id="${escapeHtml(entry.id)}">Remove</button>`
+       <button type="button" class="button secondary plan-danger" data-action="plan-remove-item" data-id="${escapeHtml(entry.id)}">Remove</button>
+       <button type="button" class="button primary" data-action="plan-log" data-id="${escapeHtml(entry.id)}" ${canLog ? '' : 'disabled'} title="${escapeHtml(logReason ?? '')}">Log</button>`
     );
     openDialog(dialog);
     return;
@@ -1177,7 +1177,7 @@ function renderPlanDialog(): void {
       `<div class="log-tabs" role="tablist">${tabs}</div>
        ${planPickerBodyHtml(flow)}`,
       isNote
-        ? `<button type="submit" form="plan-note-form" class="button primary">Add</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+        ? `<button type="button" class="button secondary" data-action="plan-close">Cancel</button><button type="submit" form="plan-note-form" class="button primary">Add</button>`
         : '<button type="button" class="button secondary" data-action="plan-close">Cancel</button>'
     );
     openDialog(dialog);
@@ -1196,7 +1196,7 @@ function renderPlanDialog(): void {
         <label class="field-label" for="plan-servings">Servings</label>
         <input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${escapeHtml(flow.servings)}" required />
       </form>`,
-      `<button type="submit" form="plan-entry-form" class="button primary">Add to plan</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+      `<button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button><button type="submit" form="plan-entry-form" class="button primary">Add to plan</button>`
     );
     openDialog(dialog);
     return;
@@ -1213,7 +1213,7 @@ function renderPlanDialog(): void {
         <label class="field-label" for="plan-slot-select">Meal</label>
         <select id="plan-slot-select" class="text-field">${PLAN_SLOTS.map((slot) => `<option value="${slot}" ${entry.slot === slot ? 'selected' : ''}>${PLAN_SLOT_LABELS[slot]}</option>`).join('')}</select>
       </form>`,
-      `<button type="submit" form="plan-copy-form" class="button primary">Copy</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+      `<button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button><button type="submit" form="plan-copy-form" class="button primary">Copy</button>`
     );
     openDialog(dialog);
     return;
@@ -1228,7 +1228,7 @@ function renderPlanDialog(): void {
           ? `<label class="field-label" for="plan-note">Note</label><input id="plan-note" class="text-field" maxlength="120" value="${escapeHtml(entry.note ?? '')}" required />`
           : `<label class="field-label" for="plan-servings">Servings</label><input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${entry.servings ?? 1}" required />`}
       </form>`,
-      `<button type="submit" form="plan-edit-form" class="button primary">Save</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+      `<button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button><button type="submit" form="plan-edit-form" class="button primary">Save</button>`
     );
     openDialog(dialog);
   }
@@ -1334,7 +1334,7 @@ function renderSettings(lastSync: string | null, stale: boolean): string {
       <label class="field-label" for="lookup-endpoint">Barcode lookup endpoint URL</label><input id="lookup-endpoint" class="text-field" type="url" autocomplete="url" placeholder="https://…lambda-url…on.aws" value="${escapeHtml(lookupEndpoint)}" />
       <label class="field-label" for="sync-secret">Shared sync secret</label><input id="sync-secret" class="text-field" type="password" autocomplete="new-password" placeholder="Enter once; leave blank to keep the saved secret" />
       <div class="sync-detail"><span>Last synced</span><strong>${lastSync ? `${escapeHtml(new Date(lastSync).toLocaleString())}${stale ? ' · Stale' : ''}` : 'Never'}</strong></div>
-      <div class="sync-buttons"><button class="button primary" data-action="sync-now" ${state.syncing ? 'disabled' : ''}>${state.syncing ? 'Syncing…' : '↻ Sync now'}</button><button class="button secondary" data-action="save-sync">Save sync settings</button></div>
+      <div class="sync-buttons settings-sync-actions"><button class="button secondary" data-action="save-sync">Save sync settings</button><button class="button primary" data-action="sync-now" ${state.syncing ? 'disabled' : ''}>${state.syncing ? 'Syncing…' : '↻ Sync now'}</button></div>
       <p class="privacy-note">Sync is best-effort. The app always works offline with local data.</p>
       <p class="privacy-note">Nutrition sources: <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central (CC0)</a> and <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Facts (ODbL)</a>.</p>
     </section>

@@ -234,7 +234,7 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .add-to-pantry input { width: 17px; height: 17px; margin: 0; accent-color: var(--forest); }
 .pantry-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 .nutrition-edit-button { display: block; width: 100%; min-height: 46px; margin-top: 15px; }
-.dialog-actions { display: flex; justify-content: end; gap: 8px; padding-top: 18px; margin-top: 15px; border-top: 1px solid #edf0ea; }
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; padding-top: 18px; margin-top: 15px; border-top: 1px solid #edf0ea; }
 
 @media (max-width: 760px) {
   input, select, textarea { font-size: 16px !important; }
@@ -596,11 +596,11 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
 .plan-day.today { background: #f4f8f1; }
 .plan-day-heading { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font: 700 13px Manrope, sans-serif; color: #3f574a; }
 .plan-day-heading em { font-style: normal; font-size: 10px; font-weight: 700; color: var(--forest); background: var(--mint); border-radius: 999px; padding: 1px 7px; }
-.plan-slot { display: grid; grid-template-columns: minmax(78px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 5px 0; }
-.plan-slot-head { display: contents; }
-.plan-slot-label { grid-column: 1; grid-row: 1; padding-top: 7px; font-size: 11px; font-weight: 700; color: #6b7d70; text-transform: uppercase; letter-spacing: .04em; }
-.plan-add { grid-column: 3; grid-row: 1; justify-self: end; font-size: 10px; padding: 7px 0 0; min-height: 0; }
-.plan-slot-items { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.plan-slot { display: flex; flex-direction: column; gap: 5px; padding: 5px 0; }
+.plan-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.plan-slot-label { font-size: 11px; font-weight: 700; color: #6b7d70; text-transform: uppercase; letter-spacing: .04em; }
+.plan-add { flex: none; font-size: 10px; padding: 0; min-height: 0; }
+.plan-slot-items { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: 100%; min-width: 0; }
 .plan-item { appearance: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; font: inherit; background: #fbfcf9; border: 1px solid #eef1ec; border-radius: 9px; padding: 8px 11px; cursor: pointer; }
 .plan-item:hover { border-color: #d8e2d4; background: #f4f8f1; }
 .plan-item.deleted .plan-item-name { color: #9aa198; font-style: italic; }
@@ -619,10 +619,10 @@ dialog[open]:has(#log-dialog-body) > section { display: flex; flex-direction: co
   .plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .plan-day { border-bottom: 0; border-right: 1px solid #eef1ec; }
   .plan-day:last-child { border-right: 0; }
-  .plan-slot { display: block; }
-  .plan-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-top: 0; margin-bottom: 5px; }
+  .plan-slot { display: flex; }
+  .plan-slot-head { gap: 4px; }
   .plan-slot-label { writing-mode: horizontal-tb; }
-  .plan-slot-label, .plan-add { padding-top: 0; }
 }
+.settings-sync-actions { justify-content: flex-end; }
 .plan-pick { margin-bottom: 0; width: 100%; font: inherit; text-align: left; cursor: pointer; background: #fff; }
 .plan-pick:hover { background: #f6f8f4; }
