@@ -643,8 +643,8 @@ function render(): void {
         <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}><span>⌂</span>Overview</button>
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}><span>▤</span>My food</button>
         <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}><span>♡</span>Nutrition</button>
-        <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}><span>📖</span>Recipes</button>
-        <button type="button" class="${state.tab === 'plan' ? 'selected' : ''}" data-tab="plan"${state.tab === 'plan' ? ' aria-current="page"' : ''}><span>📅</span>Plan</button>
+        <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5v14A2.5 2.5 0 0 1 6.5 17H20"/></svg>Recipes</button>
+        <button type="button" class="${state.tab === 'plan' ? 'selected' : ''}" data-tab="plan"${state.tab === 'plan' ? ' aria-current="page"' : ''}><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 9.5h17"/></svg>Plan</button>
       </nav>
     </section>
   `;
@@ -1170,7 +1170,7 @@ function renderPlanDialog(): void {
   }
   if (flow.stage === 'items') {
     const tabs = ([['recipes', 'Recipes'], ['foods', 'Foods'], ['note', 'Note']] as const)
-      .map(([kind, label]) => `<button type="button" role="tab" class="log-tab ${flow.tab === kind ? 'active' : ''}" data-action="plan-tab" data-tab="${kind}">${label}</button>`).join('');
+      .map(([kind, label]) => `<button type="button" role="tab" class="log-tab ${flow.tab === kind ? 'active' : ''}" aria-selected="${flow.tab === kind}" data-action="plan-tab" data-plan-tab="${kind}">${label}</button>`).join('');
     const isNote = flow.tab === 'note';
     dialog.innerHTML = planDialogShell(
       `Add to ${formatPlanDay(flow.date)} · ${PLAN_SLOT_LABELS[flow.slot]}`,
@@ -1194,7 +1194,7 @@ function renderPlanDialog(): void {
         <label class="field-label" for="plan-slot-select">Meal</label>
         <select id="plan-slot-select" class="text-field">${PLAN_SLOTS.map((slot) => `<option value="${slot}" ${flow.slot === slot ? 'selected' : ''}>${PLAN_SLOT_LABELS[slot]}</option>`).join('')}</select>
         <label class="field-label" for="plan-servings">Servings</label>
-        <input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.25" value="${escapeHtml(flow.servings)}" required />
+        <input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${escapeHtml(flow.servings)}" required />
       </form>`,
       `<button type="submit" form="plan-entry-form" class="button primary">Add to plan</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
     );
@@ -1226,7 +1226,7 @@ function renderPlanDialog(): void {
       `<form id="plan-edit-form">
         ${isNote
           ? `<label class="field-label" for="plan-note">Note</label><input id="plan-note" class="text-field" maxlength="120" value="${escapeHtml(entry.note ?? '')}" required />`
-          : `<label class="field-label" for="plan-servings">Servings</label><input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.25" value="${entry.servings ?? 1}" required />`}
+          : `<label class="field-label" for="plan-servings">Servings</label><input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.01" value="${entry.servings ?? 1}" required />`}
       </form>`,
       `<button type="submit" form="plan-edit-form" class="button primary">Save</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
     );
@@ -2892,7 +2892,7 @@ document.addEventListener('click', async (event) => {
       }
       return;
     } else if (action === 'plan-tab' && planFlow) {
-      const tab = button.dataset.tab;
+      const tab = button.dataset.planTab;
       if (tab === 'recipes' || tab === 'foods' || tab === 'note') {
         planFlow.tab = tab;
         planFlow.search = '';
