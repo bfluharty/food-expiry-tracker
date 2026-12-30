@@ -1,9 +1,11 @@
 import { catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, naturalKey, newItem, recomputeLogEntriesForFoods, recomputeLogEntriesForRecipes, totalsFor } from '@food-expiry/core';
-import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, ProductCacheRecord, Profile, Recipe } from '@food-expiry/core';
+import type { CatalogFood, FoodCategory, FoodItem, FoodItemInput, ItemRepository, LogEntry, NutritionData, PlanEntry, ProductCacheRecord, Profile, Recipe } from '@food-expiry/core';
 
 type StoredFoodItem = FoodItem & { _naturalKey: string };
 const DATABASE_NAME = 'food-expiry';
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
+// Mirrors PLAN_RETENTION_MONTHS on the server; 0 keeps full local history.
+const PLAN_RETENTION_MONTHS = 0;
 let databasePromise: Promise<IDBDatabase> | undefined;
 
 export class DuplicateNaturalKeyError extends Error {
@@ -182,6 +184,47 @@ export class IndexedDbItemRepository implements ItemRepository {
     return recipe;
   }
   async listAllRecipes(): Promise<Recipe[]> { return this.listRecipes(true); }
+
+  async listPlanEntries(includeDeleted = false): Promise<PlanEntry[]> {
+    const tx = (await openDatabase()).transaction('planEntries', 'readonly');
+    const rows = await request(tx.objectStore('planEntries').getAll()) as PlanEntry[];
+    await transactionDone(tx);
+    const cutoff = planRetentionCutoff();
+    return rows
+      .filter((entry) => (includeDeleted || !entry.deletedAt) && (!cutoff || entry.date >= cutoff))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  }
+
+  async savePlanEntries(entries: PlanEntry[], pending = true): Promise<void> {
+    if (!entries.length) return;
+    const tx = (await openDatabase()).transaction('planEntries', 'readwrite');
+    const store = tx.objectStore('planEntries');
+    for (const entry of entries) store.put({ ...entry, syncPending: pending });
+    await transactionDone(tx);
+  }
+
+  async savePlanEntry(entry: PlanEntry): Promise<void> {
+    await this.savePlanEntries([entry]);
+  }
+
+  async pendingPlanEntries(): Promise<PlanEntry[]> {
+    const tx = (await openDatabase()).transaction('planEntries', 'readonly');
+    const rows = await request(tx.objectStore('planEntries').getAll()) as PlanEntry[];
+    await transactionDone(tx);
+    return rows.filter((row) => row.syncPending);
+  }
+
+  async applyRemotePlanEntry(entry: PlanEntry): Promise<PlanEntry | undefined> {
+    const tx = (await openDatabase()).transaction('planEntries', 'readwrite');
+    const current = await request(tx.objectStore('planEntries').get(entry.id)) as PlanEntry | undefined;
+    if (current?.syncPending && current.updatedAt > entry.updatedAt) {
+      await transactionDone(tx);
+      return undefined;
+    }
+    tx.objectStore('planEntries').put({ ...entry, syncPending: false });
+    await transactionDone(tx);
+    return entry;
+  }
 
   async upsertCatalogFromItem(item: FoodItem): Promise<void> {
     const food = catalogFoodFromItem(item);
@@ -475,6 +518,13 @@ function clean(item: StoredFoodItem): FoodItem {
   return foodItem;
 }
 
+function planRetentionCutoff(): string | undefined {
+  if (PLAN_RETENTION_MONTHS <= 0) return undefined;
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - PLAN_RETENTION_MONTHS);
+  return cutoff.toISOString().slice(0, 10);
+}
+
 function nextUpdatedAt(previous?: string): string {
   const timestamp = Date.parse(previous ?? '');
   return new Date(Math.max(Date.now(), Number.isFinite(timestamp) ? timestamp + 1 : 0)).toISOString();
@@ -531,6 +581,10 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('recipes')) {
         const recipes = database.createObjectStore('recipes', { keyPath: 'id' });
         recipes.createIndex('name', 'name');
+      }
+      if (!database.objectStoreNames.contains('planEntries')) {
+        const plans = database.createObjectStore('planEntries', { keyPath: 'id' });
+        plans.createIndex('date', 'date');
       }
       if (needsFoodBackfill) {
         const items = opening.transaction?.objectStore('items');

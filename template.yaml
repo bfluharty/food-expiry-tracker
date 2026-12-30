@@ -215,6 +215,7 @@ Resources:
           NUTRITION_TABLE_NAME: !Ref NutritionDataTable
           SYNC_SECRET_PARAMETER: /food-expiry/sync-api-key
           LOG_RETENTION_MONTHS: 0
+          PLAN_RETENTION_MONTHS: 0
       LoggingConfig:
         LogFormat: JSON
         LogGroup: !Ref SyncLogGroup

@@ -2,7 +2,7 @@ import { isValidIsoDate, todayInTimezone } from './dates.js';
 import { canonicalBarcode } from './barcode.js';
 import { foodIdForKey } from './catalog.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
-import { CUISINES, LOG_MEALS, RECIPE_TYPES, type CatalogFood, type Cuisine, type LogEntry, type LogMeal, type NutritionSyncRequest, type Profile, type Recipe, type RecipeType } from './types.js';
+import { CUISINES, LOG_MEALS, PLAN_SLOTS, RECIPE_TYPES, type CatalogFood, type Cuisine, type LogEntry, type LogMeal, type NutritionSyncRequest, type PlanEntry, type PlanEntryKind, type PlanSlot, type Profile, type Recipe, type RecipeType } from './types.js';
 import { instructionsError } from './instructions.js';
 import { nutritionValidationError } from './nutrition-validation.js';
 
@@ -90,6 +90,33 @@ function recipeError(value: unknown): string | undefined {
   return recipeSizeOk(recipe) ? undefined : 'exceeds 16 KB';
 }
 
+const PLAN_ENTRY_KINDS: readonly PlanEntryKind[] = ['recipe', 'food', 'note'];
+const PLAN_ENTRY_KEYS = new Set(['id', 'date', 'slot', 'kind', 'recipeId', 'foodId', 'name', 'note', 'servings', 'createdAt', 'updatedAt', 'deletedAt', 'serverUpdatedAt', 'syncPending']);
+
+function planEntryError(value: unknown): string | undefined {
+  const entry = value as PlanEntry;
+  if (!value || typeof value !== 'object' || !validId(entry.id)) return 'must have a UUID id';
+  if (typeof entry.date !== 'string' || !isValidIsoDate(entry.date)) return 'has invalid date';
+  if (!PLAN_SLOTS.includes(entry.slot as PlanSlot)) return 'has invalid slot';
+  if (!PLAN_ENTRY_KINDS.includes(entry.kind as PlanEntryKind)) return 'has invalid kind';
+  if (Object.keys(entry).some((key) => !PLAN_ENTRY_KEYS.has(key))) return 'has unexpected fields';
+  const nameOk = typeof entry.name === 'string' && entry.name.trim().length > 0 && entry.name.length <= 120;
+  const servingsOk = typeof entry.servings === 'number' && Number.isFinite(entry.servings)
+    && entry.servings > 0 && entry.servings <= 100 && Number(entry.servings.toFixed(2)) === entry.servings;
+  if (entry.kind === 'recipe') {
+    if (!validId(entry.recipeId) || entry.foodId !== undefined || entry.note !== undefined) return 'recipe entries need only a recipeId';
+    if (!nameOk || !servingsOk) return 'has invalid name or servings';
+  } else if (entry.kind === 'food') {
+    if (!validId(entry.foodId) || entry.recipeId !== undefined || entry.note !== undefined) return 'food entries need only a foodId';
+    if (!nameOk || !servingsOk) return 'has invalid name or servings';
+  } else {
+    if (entry.recipeId !== undefined || entry.foodId !== undefined || entry.name !== undefined || entry.servings !== undefined) return 'note entries cannot have a recipe, food, name, or servings';
+    if (typeof entry.note !== 'string' || !entry.note.trim() || entry.note.length > 120) return 'has invalid note';
+  }
+  if (!timestamp(entry.createdAt) || !timestamp(entry.updatedAt) || (entry.deletedAt && !timestamp(entry.deletedAt))) return 'has invalid timestamps';
+  return sizeOk(entry) ? undefined : 'exceeds 4 KB';
+}
+
 export function nutritionSyncRequestError(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return 'Request must be an object.';
   const request = value as NutritionSyncRequest;
@@ -98,7 +125,8 @@ export function nutritionSyncRequestError(value: unknown): string | undefined {
     ['profile', request.changes.profiles, profileError],
     ['food', request.changes.foods, foodError],
     ['log', request.changes.logs, logError],
-    ['recipe', request.changes.recipes ?? [], recipeError]
+    ['recipe', request.changes.recipes ?? [], recipeError],
+    ['plan entry', request.changes.planEntries ?? [], planEntryError]
   ];
   for (const [label, records, check] of groups) {
     if (!Array.isArray(records) || records.length > 100) return `${label} changes must contain at most 100 records.`;

@@ -44,6 +44,21 @@ import {
   recipeIngredientLine,
   CUISINES,
   RECIPE_TYPES,
+  PLAN_SLOTS,
+  PLAN_SLOT_LABELS,
+  PLAN_SLOT_SUGGESTED_TYPES,
+  planWeekStart,
+  planWeekDates,
+  shiftPlanWeek,
+  formatPlanWeekLabel,
+  planRecipeSuggestedForSlot,
+  planEntriesForSlot,
+  planEntryDisplay,
+  planEntryLogState,
+  planEntryMoved,
+  planEntryCopied,
+  planLogDate,
+  todayInTimezone,
   scaleUsdaPer100g,
   LOG_MEALS,
   LOG_MEAL_LABELS,
@@ -63,7 +78,9 @@ import {
   type Cuisine,
   type RecipeType,
   type InstructionBlock,
-  type InstructionInline
+  type InstructionInline,
+  type PlanEntry,
+  type PlanSlot
   , type Profile, type LogEntry, type LogMeal, type CatalogFood
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
@@ -224,7 +241,7 @@ const settingKeys = {
   lookupEndpoint: 'food-expiry.lookup-endpoint',
   lastSync: 'food-expiry.last-sync'
 };
-const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes' };
+const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes' | 'plan' };
 const activeFormDraftKey = 'food-expiry.active-form-draft';
 interface ActiveFormDraft {
   kind: 'item' | 'nutrition';
@@ -240,8 +257,9 @@ interface ActiveFormDraft {
 }
 const state: {
   items: FoodItem[];
-  tab: 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes';
+  tab: 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes' | 'plan';
   recipeDetailId?: string;
+  planEntries: PlanEntry[];
   profile?: Profile;
   profiles: Profile[];
   foods: CatalogFood[];
@@ -268,7 +286,7 @@ const state: {
   nutritionMetric: 'calories' | 'protein' | 'carbs' | 'fat';
 } = {
   items: [],
-  profiles: [], foods: [], recipes: [], entries: [], nutritionDate: today(),
+  profiles: [], foods: [], recipes: [], entries: [], planEntries: [], nutritionDate: today(),
   tab: defaults.tab,
   category: 'all',
   sort: 'expiration',
@@ -308,6 +326,22 @@ const recipeFilters = {
   sort: 'az' as RecipeSortKey
 };
 let recipeDetailEntryId: string | undefined;
+let planWeekAnchor: string | undefined;
+let planScrollPending = false;
+interface PlanFlowState {
+  stage: 'actions' | 'items' | 'servings' | 'move' | 'edit' | 'copy';
+  date: string;
+  slot: PlanSlot;
+  tab: 'recipes' | 'foods' | 'note';
+  search: string;
+  cuisine: RecipeCuisineFilter;
+  showAllTypes: boolean;
+  entry?: PlanEntry;
+  target?: { kind: 'recipe' | 'food'; id: string; name: string; defaultServings: number };
+  servings: string;
+  note: string;
+}
+let planFlow: PlanFlowState | undefined;
 let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
 let usdaEditDraft: { sourceId: string; dataType: NutritionData['dataType']; gramWeight?: number } | undefined;
 let recipeNutritionReturnTo: { recipeId: string; entryId?: string } | undefined;
@@ -574,6 +608,7 @@ function render(): void {
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}>My food</button>
         <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}>Nutrition</button>
         <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}>Recipes</button>
+        <button type="button" class="${state.tab === 'plan' ? 'selected' : ''}" data-tab="plan"${state.tab === 'plan' ? ' aria-current="page"' : ''}>Plan</button>
       </nav>
       <div class="top-actions">
         <span class="sync-pill ${navigator.onLine ? '' : 'offline'}"><i></i>${navigator.onLine ? escapeHtml(state.syncStatus) : 'Offline'}</span>
@@ -589,7 +624,7 @@ function render(): void {
           <span class="banner-arrow">→</span>
         </button>` : ''}
       <div class="page-heading">
-        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : state.tab === 'recipes' ? 'Recipes' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : state.tab === 'recipes' ? `${state.recipes.filter((recipe) => !recipe.deletedAt).length} ${state.recipes.filter((recipe) => !recipe.deletedAt).length === 1 ? 'recipe' : 'recipes'}` : 'A little planning makes a lot of difference.'}</p></div>
+        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : state.tab === 'recipes' ? 'Recipes' : state.tab === 'plan' ? 'Meal plan' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : state.tab === 'recipes' ? `${state.recipes.filter((recipe) => !recipe.deletedAt).length} ${state.recipes.filter((recipe) => !recipe.deletedAt).length === 1 ? 'recipe' : 'recipes'}` : state.tab === 'plan' ? formatPlanWeekLabel(planWeekAnchor ?? planWeekStart(planToday())) : 'A little planning makes a lot of difference.'}</p></div>
         ${state.tab === 'nutrition'
           ? '<div class="page-heading-actions"><button class="button primary" data-action="log-food">Log food</button><button class="button primary add-button" data-action="add"><span>Add food</span></button></div>'
           : state.tab === 'recipes'
@@ -602,16 +637,22 @@ function render(): void {
       ${state.tab === 'items' ? renderItems(active) : ''}
       ${state.tab === 'nutrition' ? renderNutrition() : ''}
       ${state.tab === 'recipes' ? renderRecipesPage() : ''}
+      ${state.tab === 'plan' ? renderPlanPage() : ''}
       ${state.tab === 'settings' ? renderSettings(lastSync, stale) : ''}
       <nav class="bottom-nav" aria-label="Main navigation">
         <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}><span>⌂</span>Overview</button>
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}><span>▤</span>My food</button>
         <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}><span>♡</span>Nutrition</button>
         <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}><span>📖</span>Recipes</button>
+        <button type="button" class="${state.tab === 'plan' ? 'selected' : ''}" data-tab="plan"${state.tab === 'plan' ? ' aria-current="page"' : ''}><span>📅</span>Plan</button>
       </nav>
     </section>
   `;
   if (state.tab === 'recipes' && state.recipeDetailId) mountRecipeDetailInstructions();
+  if (state.tab === 'plan' && planScrollPending) {
+    planScrollPending = false;
+    document.querySelector('.plan-day.today')?.scrollIntoView({ block: 'start' });
+  }
   if (restoreActiveFormDraft()) render();
   syncAppNotice();
 }
@@ -962,9 +1003,235 @@ function renderRecipeDetailPage(recipeId: string): string {
     <div class="dialog-actions recipe-detail-actions">
       <button type="button" class="button secondary" data-action="edit-recipe-page" data-id="${escapeHtml(recipe.id)}">Edit</button>
       <button type="button" class="button secondary" data-action="delete-recipe-page" data-id="${escapeHtml(recipe.id)}">Delete</button>
+      <button type="button" class="button secondary" data-action="add-recipe-to-plan" data-id="${escapeHtml(recipe.id)}">Add to plan</button>
       <button type="button" class="button primary" data-action="log-recipe-page" data-id="${escapeHtml(recipe.id)}">Log</button>
     </div>
   </section>`;
+}
+
+function planToday(): string {
+  return todayInTimezone();
+}
+
+function currentPlanWeekStart(): string {
+  return planWeekAnchor ?? planWeekStart(planToday());
+}
+
+function formatPlanDay(date: string): string {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00Z`));
+}
+
+function planItemHtml(entry: PlanEntry, foods: Map<string, CatalogFood>, recipes: Map<string, Recipe>): string {
+  const display = planEntryDisplay(entry, foods, recipes);
+  const badge = entry.kind === 'recipe' ? 'Recipe' : entry.kind === 'food' ? 'Food' : '';
+  const servings = entry.kind !== 'note' && entry.servings !== undefined
+    ? ` · ${entry.servings} serving${entry.servings === 1 ? '' : 's'}`
+    : '';
+  return `<button type="button" class="plan-item${display.deleted ? ' deleted' : ''}" data-action="plan-item" data-id="${escapeHtml(entry.id)}"><span class="plan-item-name">${escapeHtml(display.name)}${display.deleted ? ' (deleted)' : ''}</span><span class="plan-item-meta">${badge ? `<span class="recipe-badge">${badge}</span> ` : ''}${escapeHtml(servings.trim())}</span></button>`;
+}
+
+function renderPlanPage(): string {
+  const weekStart = currentPlanWeekStart();
+  const dates = planWeekDates(weekStart);
+  const today = planToday();
+  const foods = new Map(state.foods.map((food) => [food.id, food]));
+  const recipes = new Map(state.recipes.map((recipe) => [recipe.id, recipe]));
+  const hasEntries = state.planEntries.some((entry) => !entry.deletedAt && dates.includes(entry.date));
+  const days = dates.map((date) => {
+    const slots = PLAN_SLOTS.map((slot) => {
+      const items = planEntriesForSlot(state.planEntries, date, slot)
+        .map((entry) => planItemHtml(entry, foods, recipes))
+        .join('');
+      return `<div class="plan-slot"><div class="plan-slot-head"><span class="plan-slot-label">${PLAN_SLOT_LABELS[slot]}</span><button type="button" class="text-button plan-add" data-action="plan-add" data-date="${date}" data-slot="${slot}">Add</button></div><div class="plan-slot-items">${items}</div></div>`;
+    }).join('');
+    return `<section class="plan-day${date === today ? ' today' : ''}"><h3 class="plan-day-heading"><span>${formatPlanDay(date)}</span>${date === today ? '<em>Today</em>' : ''}</h3>${slots}</section>`;
+  }).join('');
+  return `<section class="card plan-week-card">
+    <div class="plan-week-header">
+      <button type="button" class="button secondary" data-action="plan-prev-week" aria-label="Previous week">‹</button>
+      <strong>${formatPlanWeekLabel(weekStart)}</strong>
+      <button type="button" class="button secondary" data-action="plan-next-week" aria-label="Next week">›</button>
+      <button type="button" class="button secondary" data-action="plan-this-week">This week</button>
+    </div>
+    <div class="plan-week">${days}</div>
+    ${hasEntries ? '' : '<p class="plan-week-hint">Nothing planned this week — use Add on any slot to plan meals, foods, or notes.</p>'}
+  </section>`;
+}
+
+function planLookups(): { foods: Map<string, CatalogFood>; recipes: Map<string, Recipe> } {
+  return {
+    foods: new Map(state.foods.map((food) => [food.id, food])),
+    recipes: new Map(state.recipes.map((recipe) => [recipe.id, recipe]))
+  };
+}
+
+function openPlanAdd(date: string, slot: PlanSlot): void {
+  planFlow = { stage: 'items', date, slot, tab: 'recipes', search: '', cuisine: 'all', showAllTypes: false, servings: '1', note: '' };
+  renderPlanDialog();
+}
+
+function openPlanAddForRecipe(recipe: Recipe): void {
+  planFlow = {
+    stage: 'servings',
+    date: planToday(),
+    slot: 'dinner',
+    tab: 'recipes',
+    search: '',
+    cuisine: 'all',
+    showAllTypes: false,
+    target: { kind: 'recipe', id: recipe.id, name: recipe.name, defaultServings: recipe.servings },
+    servings: String(recipe.servings),
+    note: ''
+  };
+  renderPlanDialog();
+}
+
+function openPlanItemActions(entry: PlanEntry): void {
+  planFlow = { stage: 'actions', date: entry.date, slot: entry.slot, tab: 'recipes', search: '', cuisine: 'all', showAllTypes: false, entry, servings: String(entry.servings ?? 1), note: entry.note ?? '' };
+  renderPlanDialog();
+}
+
+function planDialogShell(title: string, body: string, actions: string): string {
+  return `<section class="nutrition-detail-dialog">
+    <div class="dialog-heading"><div><p class="eyebrow">MEAL PLAN</p><h2>${escapeHtml(title)}</h2></div><button type="button" class="close-button" data-action="plan-close">×</button></div>
+    ${body}
+    <div class="dialog-actions">${actions}</div>
+  </section>`;
+}
+
+function planPickerListHtml(flow: PlanFlowState): string {
+  const needle = flow.search.trim().toLowerCase();
+  if (flow.tab === 'foods') {
+    const foods = state.foods
+      .filter((food) => !food.deletedAt && (!needle || food.name.toLowerCase().includes(needle)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return foods.length
+      ? foods.map((food) => `<button type="button" class="recipe-list-row plan-pick" data-action="plan-pick" data-kind="food" data-id="${escapeHtml(food.id)}"><strong>${escapeHtml(food.name)}</strong><small>${escapeHtml(food.category ?? 'Catalog food')}</small></button>`).join('')
+      : '<p class="empty-note">No matching foods.</p>';
+  }
+  const recipes = state.recipes
+    .filter((recipe) => !recipe.deletedAt)
+    .filter((recipe) => !needle || recipe.name.toLowerCase().includes(needle))
+    .filter((recipe) => flow.cuisine === 'all' || recipeCuisine(recipe) === flow.cuisine)
+    .filter((recipe) => flow.showAllTypes || planRecipeSuggestedForSlot(recipe, flow.slot))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return recipes.length
+    ? recipes.map((recipe) => `<button type="button" class="recipe-list-row plan-pick" data-action="plan-pick" data-kind="recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)}</strong><small>${recipeBadgeHtml(recipe)} Makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}</small></button>`).join('')
+    : '<p class="empty-note">No matching recipes.</p>';
+}
+
+function planPickerBodyHtml(flow: PlanFlowState): string {
+  if (flow.tab === 'note') {
+    return `<form id="plan-note-form"><label class="field-label" for="plan-note">Note</label><input id="plan-note" class="text-field" maxlength="120" placeholder="e.g. Eating out" value="${escapeHtml(flow.note)}" required /><p class="settings-copy">Shown as a reminder only — notes are never logged.</p></form>`;
+  }
+  const needle = flow.search;
+  if (flow.tab === 'foods') {
+    return `<input id="plan-search" class="text-field" type="search" value="${escapeHtml(needle)}" placeholder="Search foods" aria-label="Search foods" />
+      <div id="plan-picker-body" class="plan-picker-list">${planPickerListHtml(flow)}</div>`;
+  }
+  const cuisineOptions = CUISINES.map((cuisine) =>
+    `<option value="${escapeHtml(cuisine)}" ${flow.cuisine === cuisine ? 'selected' : ''}>${escapeHtml(cuisine)}</option>`).join('');
+  const suggested = PLAN_SLOT_SUGGESTED_TYPES[flow.slot].join(', ');
+  return `<div class="plan-picker-controls">
+      <input id="plan-search" class="text-field" type="search" value="${escapeHtml(needle)}" placeholder="Search recipes" aria-label="Search recipes" />
+      <select id="plan-cuisine" class="text-field" aria-label="Filter by cuisine"><option value="all" ${flow.cuisine === 'all' ? 'selected' : ''}>All cuisines</option>${cuisineOptions}</select>
+      <button type="button" class="chip ${flow.showAllTypes ? 'active' : ''}" data-action="plan-show-all">${flow.showAllTypes ? 'Show suggested only' : 'Show all recipes'}</button>
+    </div>
+    ${flow.showAllTypes ? '' : `<p class="settings-copy">Showing recipes suited to ${PLAN_SLOT_LABELS[flow.slot].toLowerCase()} (${escapeHtml(suggested)}). Recipes without a type always appear.</p>`}
+    <div id="plan-picker-body" class="plan-picker-list">${planPickerListHtml(flow)}</div>`;
+}
+
+function renderPlanDialog(): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  const flow = planFlow;
+  if (!dialog || !flow) return;
+  const { foods, recipes } = planLookups();
+  if (flow.stage === 'actions' && flow.entry) {
+    const entry = flow.entry;
+    const display = planEntryDisplay(entry, foods, recipes);
+    const logState = planEntryLogState(entry, foods, recipes);
+    const canLog = entry.kind !== 'note' && logState.allowed;
+    const logReason = entry.kind === 'note' ? '' : logState.reason;
+    const isRecipe = entry.kind === 'recipe';
+    const canViewRecipe = isRecipe && display.resolved;
+    dialog.innerHTML = planDialogShell(
+      `${formatPlanDay(entry.date)} · ${PLAN_SLOT_LABELS[entry.slot]}`,
+      `<p class="plan-action-name">${escapeHtml(display.name)}${display.deleted ? ' (deleted)' : ''}</p>`,
+      `<button type="button" class="button secondary" data-action="plan-edit-item" ${entry.kind === 'note' ? 'data-note="1"' : ''}>${entry.kind === 'note' ? 'Edit note' : 'Edit servings'}</button>
+       <button type="button" class="button secondary" data-action="plan-move-item">Move</button>
+       <button type="button" class="button secondary" data-action="plan-copy-item">Copy</button>
+       <button type="button" class="button primary" data-action="plan-log" data-id="${escapeHtml(entry.id)}" ${canLog ? '' : 'disabled'} title="${escapeHtml(logReason ?? '')}">Log</button>
+       ${isRecipe ? `<button type="button" class="button secondary" data-action="plan-view-recipe" data-id="${escapeHtml(entry.recipeId ?? '')}" ${canViewRecipe ? '' : 'disabled'}>View recipe</button>` : ''}
+       <button type="button" class="button secondary plan-danger" data-action="plan-remove-item" data-id="${escapeHtml(entry.id)}">Remove</button>`
+    );
+    openDialog(dialog);
+    return;
+  }
+  if (flow.stage === 'items') {
+    const tabs = ([['recipes', 'Recipes'], ['foods', 'Foods'], ['note', 'Note']] as const)
+      .map(([kind, label]) => `<button type="button" role="tab" class="log-tab ${flow.tab === kind ? 'active' : ''}" data-action="plan-tab" data-tab="${kind}">${label}</button>`).join('');
+    const isNote = flow.tab === 'note';
+    dialog.innerHTML = planDialogShell(
+      `Add to ${formatPlanDay(flow.date)} · ${PLAN_SLOT_LABELS[flow.slot]}`,
+      `<div class="log-tabs" role="tablist">${tabs}</div>
+       ${planPickerBodyHtml(flow)}`,
+      isNote
+        ? `<button type="submit" form="plan-note-form" class="button primary">Add</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+        : '<button type="button" class="button secondary" data-action="plan-close">Cancel</button>'
+    );
+    openDialog(dialog);
+    return;
+  }
+  if (flow.stage === 'servings' && flow.target) {
+    const target = flow.target;
+    dialog.innerHTML = planDialogShell(
+      `Add ${target.kind === 'recipe' ? 'recipe' : 'food'} to plan`,
+      `<form id="plan-entry-form">
+        <p class="settings-copy">${escapeHtml(target.name)}</p>
+        <label class="field-label" for="plan-date">Date</label>
+        <input id="plan-date" class="text-field" type="date" value="${flow.date}" required />
+        <label class="field-label" for="plan-slot-select">Meal</label>
+        <select id="plan-slot-select" class="text-field">${PLAN_SLOTS.map((slot) => `<option value="${slot}" ${flow.slot === slot ? 'selected' : ''}>${PLAN_SLOT_LABELS[slot]}</option>`).join('')}</select>
+        <label class="field-label" for="plan-servings">Servings</label>
+        <input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.25" value="${escapeHtml(flow.servings)}" required />
+      </form>`,
+      `<button type="submit" form="plan-entry-form" class="button primary">Add to plan</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+    );
+    openDialog(dialog);
+    return;
+  }
+  if ((flow.stage === 'move' || flow.stage === 'copy') && flow.entry) {
+    const entry = flow.entry;
+    const isMove = flow.stage === 'move';
+    dialog.innerHTML = planDialogShell(
+      `${isMove ? 'Move' : 'Copy'} ${entry.kind === 'note' ? 'note' : 'item'}`,
+      `<form id="plan-copy-form">
+        <p class="settings-copy">${escapeHtml(planEntryDisplay(entry, foods, recipes).name)}</p>
+        <label class="field-label" for="plan-date">Date</label>
+        <input id="plan-date" class="text-field" type="date" value="${entry.date}" required />
+        <label class="field-label" for="plan-slot-select">Meal</label>
+        <select id="plan-slot-select" class="text-field">${PLAN_SLOTS.map((slot) => `<option value="${slot}" ${entry.slot === slot ? 'selected' : ''}>${PLAN_SLOT_LABELS[slot]}</option>`).join('')}</select>
+      </form>`,
+      `<button type="submit" form="plan-copy-form" class="button primary">Copy</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+    );
+    openDialog(dialog);
+    return;
+  }
+  if (flow.stage === 'edit' && flow.entry) {
+    const entry = flow.entry;
+    const isNote = entry.kind === 'note';
+    dialog.innerHTML = planDialogShell(
+      isNote ? 'Edit note' : 'Edit servings',
+      `<form id="plan-edit-form">
+        ${isNote
+          ? `<label class="field-label" for="plan-note">Note</label><input id="plan-note" class="text-field" maxlength="120" value="${escapeHtml(entry.note ?? '')}" required />`
+          : `<label class="field-label" for="plan-servings">Servings</label><input id="plan-servings" class="text-field" type="number" min="0.01" max="100" step="0.25" value="${entry.servings ?? 1}" required />`}
+      </form>`,
+      `<button type="submit" form="plan-edit-form" class="button primary">Save</button><button type="button" class="button secondary" data-action="plan-back">Back</button><button type="button" class="button secondary" data-action="plan-close">Cancel</button>`
+    );
+    openDialog(dialog);
+  }
 }
 
 function niceStep(target: number): number {
@@ -1628,6 +1895,7 @@ async function reload(): Promise<void> {
   if (state.profile?.archivedAt || state.profile?.deletedAt) state.profile = undefined;
   state.foods = await repository.listFoods();
   state.recipes = await repository.listRecipes(true);
+  state.planEntries = await repository.listPlanEntries();
   state.entries = state.profile ? await repository.listLogEntries(state.profile.id) : [];
   render();
 }
@@ -2411,6 +2679,7 @@ document.addEventListener('click', async (event) => {
   const tab = button.dataset.tab as typeof state.tab | undefined;
   if (tab) {
     state.tab = tab;
+    if (tab === 'plan') planScrollPending = true;
     state.recipeDetailId = undefined;
     state.expiringOnly = false;
     state.expiredOnly = false;
@@ -2600,6 +2869,101 @@ document.addEventListener('click', async (event) => {
       recipeEditorState.instructionsMode = mode;
       showRecipeEditor();
       return;
+    } else if (action === 'plan-prev-week' || action === 'plan-next-week') {
+      planWeekAnchor = shiftPlanWeek(currentPlanWeekStart(), action === 'plan-next-week' ? 1 : -1);
+      planScrollPending = true;
+      render(); return;
+    } else if (action === 'plan-this-week') {
+      planWeekAnchor = planWeekStart(planToday());
+      planScrollPending = true;
+      render(); return;
+    } else if (action === 'plan-add' && button.dataset.date && button.dataset.slot) {
+      openPlanAdd(button.dataset.date, button.dataset.slot as PlanSlot); return;
+    } else if (action === 'plan-item' && id) {
+      const entry = state.planEntries.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (entry) openPlanItemActions(entry); return;
+    } else if (action === 'plan-close') {
+      planFlow = undefined;
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close(); return;
+    } else if (action === 'plan-back') {
+      if (planFlow) {
+        planFlow.stage = planFlow.stage === 'servings' ? 'items' : 'actions';
+        renderPlanDialog();
+      }
+      return;
+    } else if (action === 'plan-tab' && planFlow) {
+      const tab = button.dataset.tab;
+      if (tab === 'recipes' || tab === 'foods' || tab === 'note') {
+        planFlow.tab = tab;
+        planFlow.search = '';
+        renderPlanDialog();
+      }
+      return;
+    } else if (action === 'plan-show-all' && planFlow) {
+      planFlow.showAllTypes = !planFlow.showAllTypes;
+      renderPlanDialog(); return;
+    } else if (action === 'plan-pick' && planFlow && (button.dataset.kind === 'recipe' || button.dataset.kind === 'food') && id) {
+      if (button.dataset.kind === 'recipe') {
+        const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
+        if (!recipe) throw new Error('This recipe is no longer available.');
+        planFlow.target = { kind: 'recipe', id: recipe.id, name: recipe.name, defaultServings: recipe.servings };
+        planFlow.servings = String(recipe.servings);
+      } else {
+        const food = state.foods.find((candidate) => candidate.id === id && !candidate.deletedAt);
+        if (!food) throw new Error('This food is no longer available.');
+        planFlow.target = { kind: 'food', id: food.id, name: food.name, defaultServings: 1 };
+        planFlow.servings = '1';
+      }
+      planFlow.stage = 'servings';
+      renderPlanDialog(); return;
+    } else if (action === 'plan-log' && planFlow?.entry) {
+      const entry = planFlow.entry;
+      if (entry.kind === 'note') return;
+      const { foods, recipes } = planLookups();
+      if (!planEntryLogState(entry, foods, recipes).allowed) return;
+      const logDate = planLogDate(entry.date, planToday());
+      planFlow = undefined;
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      if (entry.kind === 'recipe' && entry.recipeId) {
+        const recipe = state.recipes.find((candidate) => candidate.id === entry.recipeId && !candidate.deletedAt);
+        if (recipe) showLogRecipeDialog(recipe, 1, logDate, '');
+      } else if (entry.kind === 'food' && entry.foodId) {
+        const food = state.foods.find((candidate) => candidate.id === entry.foodId && !candidate.deletedAt);
+        if (food) showLogEntryDialog(food, undefined, 1, logDate);
+      }
+      return;
+    } else if (action === 'plan-view-recipe' && id) {
+      planFlow = undefined;
+      state.tab = 'recipes';
+      state.recipeDetailId = id;
+      render(); return;
+    } else if (action === 'plan-edit-item' && planFlow?.entry) {
+      planFlow.stage = 'edit';
+      renderPlanDialog(); return;
+    } else if (action === 'plan-move-item' && planFlow?.entry) {
+      planFlow.stage = 'move';
+      renderPlanDialog(); return;
+    } else if (action === 'plan-copy-item' && planFlow?.entry) {
+      planFlow.stage = 'copy';
+      renderPlanDialog(); return;
+    } else if (action === 'plan-remove-item' && planFlow?.entry) {
+      const entry = planFlow.entry;
+      const display = planEntryDisplay(entry, planLookups().foods, planLookups().recipes);
+      if (!window.confirm(`Remove "${display.name}" from the plan?`)) return;
+      setBusy('Removing…');
+      const now = new Date().toISOString();
+      await repository.savePlanEntry({ ...entry, deletedAt: now, updatedAt: now });
+      planFlow = undefined;
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      await reload();
+      scheduleSync();
+      state.notice = 'Plan item removed.';
+      syncAppNotice();
+      return;
+    } else if (action === 'add-recipe-to-plan' && id) {
+      const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!recipe) throw new Error('This recipe is no longer available.');
+      openPlanAddForRecipe(recipe); return;
     } else if (action === 'delete-recipe' && id) {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
       if (!recipe) return;
@@ -3232,6 +3596,110 @@ document.addEventListener('submit', async (event) => {
     finally { setBusy(); }
     return;
   }
+  if (event.target instanceof HTMLFormElement && ['plan-entry-form', 'plan-note-form', 'plan-move-form', 'plan-copy-form', 'plan-edit-form'].includes(event.target.id)) {
+    event.preventDefault();
+    try {
+      setBusy('Saving…');
+      const form = event.target;
+      const flow = planFlow;
+      if (!flow) throw new Error('The plan dialog is no longer available.');
+      const now = new Date().toISOString();
+      const closeAndReload = async (message: string) => {
+        planFlow = undefined;
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+        await reload();
+        scheduleSync();
+        state.notice = message;
+        syncAppNotice();
+      };
+      if (form.id === 'plan-entry-form') {
+        const target = flow.target;
+        if (!target) throw new Error('Choose a recipe or food first.');
+        const date = (form.querySelector('#plan-date') as HTMLInputElement)?.value ?? '';
+        const slotValue = (form.querySelector('#plan-slot-select') as HTMLSelectElement)?.value ?? '';
+        const slot = PLAN_SLOTS.find((candidate) => candidate === slotValue);
+        const servings = Number((form.querySelector('#plan-servings') as HTMLInputElement)?.value);
+        if (!isValidIsoDate(date)) throw new Error('Choose a valid date.');
+        if (!slot) throw new Error('Choose a meal.');
+        if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(2)) !== servings) {
+          throw new Error('Servings must be between 0.01 and 100 with at most two decimals.');
+        }
+        const entry: PlanEntry = {
+          id: crypto.randomUUID(),
+          date,
+          slot,
+          kind: target.kind,
+          ...(target.kind === 'recipe' ? { recipeId: target.id } : { foodId: target.id }),
+          name: target.name,
+          servings,
+          createdAt: now,
+          updatedAt: now
+        };
+        await repository.savePlanEntry(entry);
+        await closeAndReload('Added to plan.');
+      } else if (form.id === 'plan-note-form') {
+        const note = (form.querySelector('#plan-note') as HTMLInputElement)?.value.trim() ?? '';
+        if (!note || note.length > 120) throw new Error('Enter a note of 1–120 characters.');
+        const entry: PlanEntry = {
+          id: crypto.randomUUID(),
+          date: flow.date,
+          slot: flow.slot,
+          kind: 'note',
+          note,
+          createdAt: now,
+          updatedAt: now
+        };
+        await repository.savePlanEntry(entry);
+        await closeAndReload('Note added to plan.');
+      } else if (form.id === 'plan-copy-form') {
+        const entry = flow.entry;
+        if (!entry) throw new Error('The plan item is no longer available.');
+        const date = (form.querySelector('#plan-date') as HTMLInputElement)?.value ?? '';
+        const slotValue = (form.querySelector('#plan-slot-select') as HTMLSelectElement)?.value ?? '';
+        const slot = PLAN_SLOTS.find((candidate) => candidate === slotValue);
+        if (!isValidIsoDate(date)) throw new Error('Choose a valid date.');
+        if (!slot) throw new Error('Choose a meal.');
+        await repository.savePlanEntry(planEntryCopied(entry, date, slot, now, crypto.randomUUID()));
+        await closeAndReload('Plan item copied.');
+      } else if (form.id === 'plan-move-form' || form.id === 'plan-edit-form') {
+        const entry = flow.entry;
+        if (!entry) throw new Error('The plan item is no longer available.');
+        if (form.id === 'plan-move-form') {
+          const date = (form.querySelector('#plan-date') as HTMLInputElement)?.value ?? '';
+          const slotValue = (form.querySelector('#plan-slot-select') as HTMLSelectElement)?.value ?? '';
+          const slot = PLAN_SLOTS.find((candidate) => candidate === slotValue);
+          if (!isValidIsoDate(date)) throw new Error('Choose a valid date.');
+          if (!slot) throw new Error('Choose a meal.');
+          if (date === entry.date && slot === entry.slot) {
+            planFlow = undefined;
+            document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+            return;
+          }
+          await repository.savePlanEntry(planEntryMoved(entry, date, slot, now));
+          await closeAndReload('Plan item moved.');
+        } else {
+          if (entry.kind === 'note') {
+            const note = (form.querySelector('#plan-note') as HTMLInputElement)?.value.trim() ?? '';
+            if (!note || note.length > 120) throw new Error('Enter a note of 1–120 characters.');
+            await repository.savePlanEntry({ ...entry, note, updatedAt: now });
+            await closeAndReload('Note updated.');
+          } else {
+            const servings = Number((form.querySelector('#plan-servings') as HTMLInputElement)?.value);
+            if (!Number.isFinite(servings) || servings <= 0 || servings > 100 || Number(servings.toFixed(2)) !== servings) {
+              throw new Error('Servings must be between 0.01 and 100 with at most two decimals.');
+            }
+            await repository.savePlanEntry({ ...entry, servings, updatedAt: now });
+            await closeAndReload('Servings updated.');
+          }
+        }
+      }
+    } catch (error) {
+      showError(error);
+    } finally {
+      setBusy();
+    }
+    return;
+  }
   if (event.target instanceof HTMLFormElement && (event.target.id === 'log-food-form' || event.target.id === 'edit-log-form' || event.target.id === 'log-recipe-form')) {
     event.preventDefault();
     try {
@@ -3685,6 +4153,12 @@ document.addEventListener('change', async (event) => {
       ? target.value as RecipeSortKey
       : 'az';
     render();
+  } else if (target instanceof HTMLSelectElement && target.id === 'plan-cuisine' && planFlow) {
+    planFlow.cuisine = CUISINES.includes(target.value as Cuisine) || target.value === 'all'
+      ? target.value as RecipeCuisineFilter
+      : 'all';
+    const body = document.querySelector('#plan-picker-body');
+    if (body) body.innerHTML = planPickerListHtml(planFlow);
   }
 });
 
@@ -3737,6 +4211,20 @@ document.addEventListener('input', (event) => {
     const search = document.querySelector<HTMLInputElement>('#recipe-search');
     search?.focus();
     if (cursor !== null) search?.setSelectionRange(cursor, cursor);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === 'plan-search' && planFlow) {
+    planFlow.search = target.value;
+    const cursor = target.selectionStart;
+    const body = document.querySelector('#plan-picker-body');
+    if (body) body.innerHTML = planPickerListHtml(planFlow);
+    const search = document.querySelector<HTMLInputElement>('#plan-search');
+    search?.focus();
+    if (cursor !== null) search?.setSelectionRange(cursor, cursor);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === 'plan-note' && planFlow) {
+    planFlow.note = target.value;
     return;
   }
   if (target instanceof HTMLTextAreaElement && target.id === 'recipe-instructions') {
@@ -3814,11 +4302,12 @@ async function syncWhenConfigured(): Promise<void> {
 }
 
 async function exportNutrition(): Promise<void> {
-  const [profiles, foods, recipes, entries] = await Promise.all([
+  const [profiles, foods, recipes, entries, planEntries] = await Promise.all([
     repository.listProfiles(true),
     repository.listAllFoods(),
     repository.listAllRecipes(),
-    repository.listAllLogEntries()
+    repository.listAllLogEntries(),
+    repository.listPlanEntries(true)
   ]);
   const payload = {
     version: 1,
@@ -3826,7 +4315,8 @@ async function exportNutrition(): Promise<void> {
     profiles: profiles.filter((record) => !record.deletedAt),
     foods,
     recipes: recipes.filter((record) => !record.deletedAt),
-    logEntries: entries.filter((record) => !record.deletedAt)
+    logEntries: entries.filter((record) => !record.deletedAt),
+    planEntries: planEntries.filter((record) => !record.deletedAt)
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a'); link.href = url; link.download = `pantry-nutrition-${today()}.json`; link.click(); URL.revokeObjectURL(url);
@@ -3836,45 +4326,51 @@ async function exportNutrition(): Promise<void> {
 async function importNutrition(file: File): Promise<void> {
   let parsed: unknown; try { parsed = JSON.parse(await file.text()); } catch { throw new Error('The selected file is not valid JSON.'); }
   if (!parsed || typeof parsed !== 'object') throw new Error('The backup must be an object.');
-  const backup = parsed as { version?: unknown; profiles?: Profile[]; foods?: CatalogFood[]; recipes?: Recipe[]; logEntries?: LogEntry[] };
-  if (backup.version !== 1 || !Array.isArray(backup.profiles) || !Array.isArray(backup.foods) || !Array.isArray(backup.logEntries) || (backup.recipes !== undefined && !Array.isArray(backup.recipes))) {
+  const backup = parsed as { version?: unknown; profiles?: Profile[]; foods?: CatalogFood[]; recipes?: Recipe[]; logEntries?: LogEntry[]; planEntries?: PlanEntry[] };
+  if (backup.version !== 1 || !Array.isArray(backup.profiles) || !Array.isArray(backup.foods) || !Array.isArray(backup.logEntries) || (backup.recipes !== undefined && !Array.isArray(backup.recipes)) || (backup.planEntries !== undefined && !Array.isArray(backup.planEntries))) {
     throw new Error('This is not a valid nutrition backup.');
   }
   const incomingRecipes = backup.recipes ?? [];
+  const incomingPlanEntries = backup.planEntries ?? [];
   const validation = nutritionSyncRequestError({
     cursors: {},
-    changes: { profiles: backup.profiles, foods: backup.foods, logs: backup.logEntries, recipes: incomingRecipes },
+    changes: { profiles: backup.profiles, foods: backup.foods, logs: backup.logEntries, recipes: incomingRecipes, planEntries: incomingPlanEntries },
     pullLogsFor: []
   });
   if (validation) throw new Error(`Backup rejected: ${validation}`);
-  const [localProfiles, localFoods, localRecipes, localLogs] = await Promise.all([
+  const [localProfiles, localFoods, localRecipes, localLogs, localPlanEntries] = await Promise.all([
     repository.listProfiles(true),
     repository.listAllFoods(),
     repository.listAllRecipes(),
-    repository.listAllLogEntries()
+    repository.listAllLogEntries(),
+    repository.listPlanEntries(true)
   ]);
   const newer = <T extends { id: string; updatedAt: string }>(incoming: T, existing: readonly T[]) => !existing.find((record) => record.id === incoming.id) || incoming.updatedAt > existing.find((record) => record.id === incoming.id)!.updatedAt;
   for (const profile of backup.profiles) if (newer(profile, localProfiles)) await repository.saveProfile(profile);
   await repository.saveFoods(backup.foods.filter((food) => newer(food, localFoods)));
   await repository.saveRecipes(incomingRecipes.filter((recipe) => newer(recipe, localRecipes)));
   for (const entry of backup.logEntries) if (newer(entry, localLogs)) await repository.saveLogEntry(entry);
+  const newerPlan = incomingPlanEntries.filter((entry) => newer(entry, localPlanEntries));
+  if (newerPlan.length) await repository.savePlanEntries(newerPlan);
   await reload(); state.notice = 'Nutrition backup imported. Changes will sync when configured.'; render();
 }
 
 async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = []): Promise<void> {
-  const [profiles, foods, recipes, logs] = await Promise.all([
+  const [profiles, foods, recipes, logs, planEntries] = await Promise.all([
     repository.pendingProfiles(),
     repository.pendingFoods(),
     repository.pendingRecipes(),
-    repository.pendingLogEntries()
+    repository.pendingLogEntries(),
+    repository.pendingPlanEntries()
   ]);
   const activeProfileId = state.profile?.id;
   const profileCursor = localStorage.getItem('food-expiry.nutrition-cursor.profiles') ?? undefined;
   const foodCursor = localStorage.getItem('food-expiry.nutrition-cursor.foods') ?? undefined;
   const recipeCursor = localStorage.getItem('food-expiry.nutrition-cursor.recipes') ?? undefined;
+  const planCursor = localStorage.getItem('food-expiry.nutrition-cursor.planEntries') ?? undefined;
   const logCursor = activeProfileId ? localStorage.getItem(`food-expiry.nutrition-cursor.logs.${activeProfileId}`) ?? undefined : undefined;
   const purgeProfileIds = JSON.parse(localStorage.getItem('food-expiry.nutrition-purges') ?? '[]') as string[];
-  const syncable = <T>(type: 'profiles' | 'foods' | 'recipes' | 'logs', records: T[]): T[] =>
+  const syncable = <T>(type: 'profiles' | 'foods' | 'recipes' | 'logs' | 'planEntries', records: T[]): T[] =>
     records.filter((record) => {
       const invalid = nutritionSyncRequestError({
         cursors: {},
@@ -3882,9 +4378,9 @@ async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = 
         pullLogsFor: []
       });
       if (!invalid) return true;
-      const candidate = record as { name?: unknown; foodName?: unknown };
-      const label = typeof candidate.name === 'string' ? candidate.name : typeof candidate.foodName === 'string' ? candidate.foodName : 'unnamed record';
-      const entry = `${type.slice(0, -1)} "${label}"`;
+      const candidate = record as { name?: unknown; foodName?: unknown; note?: unknown };
+      const label = typeof candidate.name === 'string' ? candidate.name : typeof candidate.foodName === 'string' ? candidate.foodName : typeof candidate.note === 'string' ? candidate.note : 'unnamed record';
+      const entry = `${type === 'planEntries' ? 'plan entry' : type.slice(0, -1)} "${label}"`;
       if (!skipped.includes(entry)) skipped.push(entry);
       console.warn(`Skipping ${type} record that failed sync validation: ${invalid}`, record);
       return false;
@@ -3893,13 +4389,15 @@ async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = 
     profiles: syncable('profiles', profiles.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
     foods: syncable('foods', foods.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
     recipes: syncable('recipes', recipes.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
-    logs: syncable('logs', logs.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100)
+    logs: syncable('logs', logs.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100),
+    planEntries: syncable('planEntries', planEntries.map(({ syncPending: _pending, ...record }) => record)).slice(0, 100)
   };
   const request = {
     cursors: {
       ...(profileCursor ? { profiles: profileCursor } : {}),
       ...(foodCursor ? { foods: foodCursor } : {}),
       ...(recipeCursor ? { recipes: recipeCursor } : {}),
+      ...(planCursor ? { planEntries: planCursor } : {}),
       ...(activeProfileId && logCursor ? { logs: { [activeProfileId]: logCursor } } : {})
     },
     changes,
@@ -3910,10 +4408,10 @@ async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = 
   const response = await fetch(`${endpoint.toString().replace(/\/+$/, '')}/nutrition-sync`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret }, body: JSON.stringify(request) });
   if (!response.ok) throw new Error(`Nutrition sync failed (${response.status}).`);
   const result = await response.json() as {
-    changes: { profiles: Profile[]; foods: CatalogFood[]; recipes?: Recipe[]; logs: LogEntry[] };
-    cursors: { profiles: string; foods: string; recipes?: string; logs: Record<string, string> };
+    changes: { profiles: Profile[]; foods: CatalogFood[]; recipes?: Recipe[]; logs: LogEntry[]; planEntries?: PlanEntry[] };
+    cursors: { profiles: string; foods: string; recipes?: string; planEntries?: string; logs: Record<string, string> };
     purges?: Record<string, boolean>;
-    hasMore?: { profiles: boolean; foods: boolean; recipes?: boolean; logs: Record<string, boolean> };
+    hasMore?: { profiles: boolean; foods: boolean; recipes?: boolean; planEntries?: boolean; logs: Record<string, boolean> };
   };
   const appliedFoods: CatalogFood[] = [];
   const appliedRecipes: Recipe[] = [];
@@ -3926,14 +4424,16 @@ async function syncNutrition(endpoint: URL, secret: string, skipped: string[] = 
     const applied = await repository.applyRemoteRecipe(recipe);
     if (applied) appliedRecipes.push(applied);
   }
+  for (const planEntry of result.changes.planEntries ?? []) await repository.applyRemotePlanEntry(planEntry);
   for (const log of result.changes.logs) await repository.applyRemoteLogEntry(log);
   if (appliedFoods.length || appliedRecipes.length) await repository.refreshLogEntriesForChanges(appliedFoods, appliedRecipes);
   localStorage.setItem('food-expiry.nutrition-cursor.profiles', result.cursors.profiles);
   localStorage.setItem('food-expiry.nutrition-cursor.foods', result.cursors.foods);
   if (result.cursors.recipes) localStorage.setItem('food-expiry.nutrition-cursor.recipes', result.cursors.recipes);
+  if (result.cursors.planEntries) localStorage.setItem('food-expiry.nutrition-cursor.planEntries', result.cursors.planEntries);
   for (const [profileId, cursor] of Object.entries(result.cursors.logs)) localStorage.setItem(`food-expiry.nutrition-cursor.logs.${profileId}`, cursor);
   if (result.purges) localStorage.setItem('food-expiry.nutrition-purges', JSON.stringify(purgeProfileIds.filter((id) => !result.purges?.[id])));
-  const hasMore = result.hasMore?.profiles || result.hasMore?.foods || result.hasMore?.recipes || Object.values(result.hasMore?.logs ?? {}).some(Boolean);
+  const hasMore = result.hasMore?.profiles || result.hasMore?.foods || result.hasMore?.recipes || result.hasMore?.planEntries || Object.values(result.hasMore?.logs ?? {}).some(Boolean);
   if (hasMore) {
     await syncNutrition(endpoint, secret, skipped);
   } else if (skipped.length) {

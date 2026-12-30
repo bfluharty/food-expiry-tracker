@@ -24,7 +24,8 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Create household-wide recipes from catalog foods and log recipe servings in one step.
 - Browse recipes on a dedicated Recipes tab with search, cuisine/type filters, sorting, and a detail page showing ingredients, instructions, and per-serving nutrition.
 - Write recipe instructions with bold, italic, bulleted and numbered lists in a safe markdown subset.
-- Export and import nutrition profiles, catalog foods, recipes, and log entries as a JSON backup.
+- Plan meals on a household-wide week view (Breakfast, Lunch, Dinner, Snack) with recipes, catalog foods, or notes, and log planned items in one step.
+- Export and import nutrition profiles, catalog foods, recipes, log entries, and meal plan entries as a JSON backup.
 - Post an 08:00 America/New_York Slack digest of items in their effective notification window.
 - Keep the legacy unauthenticated CSV upload Function URL as an alternative server-side write path.
 
@@ -196,6 +197,8 @@ Nutrition tracking uses the separate `NutritionDataV1` DynamoDB table and the `/
 Recipes may carry `cuisine` (American, Italian, Asian, Mexican, Mediterranean, or Misc; missing values read as Misc), an optional `type` (Breakfast, Entree, Side, Snack, Dessert, or Drink), and `instructions` written in a limited markdown subset (bold, italic, bulleted and numbered lists; rendered as DOM nodes, never HTML). Instructions are limited to 8,000 characters and 12,000 UTF-8 bytes, and a serialized recipe record may be up to 16 KB. Legacy recipes without the new fields remain valid and are only rewritten when edited. The JSON nutrition backup includes the new fields and validates them on import.
 
 Deploy order matters for recipe fields: deploy the AWS stack (backend validation) before releasing the web app. An older client that saves a recipe without `cuisine`, `type`, or `instructions` overwrites the whole record and drops those fields for that recipe, so keep the rollout window short.
+
+Meal plan entries (`PLAN/<date>#<planEntryId>`) are household-wide records synced through the same `/nutrition-sync` route with their own `planEntries` cursor; each entry is one of a recipe, a catalog food, or a free-text note per day and slot, last-write-wins on `updatedAt`. Plan entries are at most 4 KB, use the same 90-day tombstone TTL, and may carry an `expiresAt` based on the planned date when `PLAN_RETENTION_MONTHS` is set above `0` (default disabled, matching `LOG_RETENTION_MONTHS`). The first pull on a new device pages through history 200 records at a time. The IndexedDB schema is version 6 with a `planEntries` store, and the JSON backup includes plan entries.
 
 Log history is retained indefinitely by default. The server constant `LOG_RETENTION_MONTHS` defaults to `0`; set it above `0` to expire old log records through DynamoDB TTL. At 10 entries per day across 4 profiles, about a year of history is roughly 9 MB, so the retention setting is optional rather than a free-tier necessity.
 

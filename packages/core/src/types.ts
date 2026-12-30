@@ -181,9 +181,37 @@ export interface Recipe {
   syncPending?: boolean;
 }
 
+export const PLAN_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'] as const;
+export type PlanSlot = typeof PLAN_SLOTS[number];
+export const PLAN_SLOT_LABELS: Record<PlanSlot, string> = {
+  breakfast: 'Breakfast',
+  lunch: 'Lunch',
+  dinner: 'Dinner',
+  snack: 'Snack'
+};
+
+export type PlanEntryKind = 'recipe' | 'food' | 'note';
+
+export interface PlanEntry {
+  id: string;
+  date: string;
+  slot: PlanSlot;
+  kind: PlanEntryKind;
+  recipeId?: string;
+  foodId?: string;
+  name?: string;
+  note?: string;
+  servings?: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  serverUpdatedAt?: string;
+  syncPending?: boolean;
+}
+
 export interface NutritionSyncRequest {
-  cursors: { profiles?: string; foods?: string; logs?: Record<string, string>; recipes?: string };
-  changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[]; recipes: Recipe[] };
+  cursors: { profiles?: string; foods?: string; logs?: Record<string, string>; recipes?: string; planEntries?: string };
+  changes: { profiles: Profile[]; foods: CatalogFood[]; logs: LogEntry[]; recipes: Recipe[]; planEntries?: PlanEntry[] };
   pullLogsFor: string[];
   purgeProfileIds?: string[];
 }
