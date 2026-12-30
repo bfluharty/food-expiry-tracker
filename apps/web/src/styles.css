@@ -52,6 +52,8 @@ h1 { font: 800 clamp(28px, 4vw, 38px) Manrope, sans-serif; letter-spacing: -1.5p
 .button.secondary:hover { background: #f1f5ef; }
 .button.danger { color: #fff; background: #a8433c; }
 .button.danger:hover { background: #89362f; }
+.button.danger-outline { color: #a8433c; background: #fff; border-color: #e7c7c3; }
+.button.danger-outline:hover { background: #fff5f4; border-color: #d6a7a1; }
 .button.compact-button { min-height: 32px; padding: 0 10px; font-size: 11px; }
 .add-button { min-width: 130px; }
 .alert-banner { display: flex; width: 100%; align-items: center; gap: 12px; border: 1px solid #f1d7ad; background: #fff7e9; color: #714f1e; text-align: left; border-radius: 12px; padding: 14px 18px; }

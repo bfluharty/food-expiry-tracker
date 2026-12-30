@@ -827,7 +827,7 @@ function renderNutrition(): string {
     const copyButton = canCopyEntries
       ? `<button class="text-button" data-action="copy-log" data-id="${escapeHtml(entry.id)}"${copyDisabledReason ? ` disabled title="${escapeHtml(copyDisabledReason)}"` : ''}>Copy</button>`
       : '';
-    return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
+    return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger-outline compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
   };
   const macroDefs = ([
     ['calories', 'Calories'],
@@ -1001,6 +1001,7 @@ function renderRecipeDetailPage(recipeId: string): string {
     <section class="recipe-detail-section"><p class="eyebrow">INGREDIENTS</p><div class="recipe-detail-ingredients">${ingredientRows}</div></section>
     ${recipe.instructions?.trim() ? `<section class="recipe-detail-section"><p class="eyebrow">INSTRUCTIONS</p><div id="recipe-instructions-body" class="recipe-instructions rendered-instructions"></div></section>` : ''}
     <div class="dialog-actions recipe-detail-actions">
+      <button type="button" class="button secondary" data-action="recipe-back">← Back to recipes</button>
       <button type="button" class="button secondary" data-action="edit-recipe-page" data-id="${escapeHtml(recipe.id)}">Edit</button>
       <button type="button" class="button danger" data-action="delete-recipe-page" data-id="${escapeHtml(recipe.id)}">Delete</button>
       <button type="button" class="button primary" data-action="add-recipe-to-plan" data-id="${escapeHtml(recipe.id)}">Add to plan</button>
