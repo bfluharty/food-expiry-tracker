@@ -29,6 +29,21 @@ import {
   status as trackingStatus,
   recipePerServing,
   recipeLogTotals,
+  parseInstructions,
+  instructionsError,
+  normalizeInstructions,
+  toggleInlineMarker,
+  toggleListMarker,
+  instructionsEnter,
+  INSTRUCTIONS_COUNTER_AT,
+  INSTRUCTIONS_MAX_BYTES,
+  INSTRUCTIONS_MAX_CHARS,
+  filterRecipes,
+  recipeCuisine,
+  recipeFiltersActive,
+  recipeIngredientLine,
+  CUISINES,
+  RECIPE_TYPES,
   scaleUsdaPer100g,
   LOG_MEALS,
   LOG_MEAL_LABELS,
@@ -41,7 +56,14 @@ import {
   type FoodCategory,
   type NutrientKey,
   type Recipe,
-  type RecipeIngredient
+  type RecipeIngredient,
+  type RecipeSortKey,
+  type RecipeCuisineFilter,
+  type RecipeTypeFilter,
+  type Cuisine,
+  type RecipeType,
+  type InstructionBlock,
+  type InstructionInline
   , type Profile, type LogEntry, type LogMeal, type CatalogFood
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
@@ -202,7 +224,7 @@ const settingKeys = {
   lookupEndpoint: 'food-expiry.lookup-endpoint',
   lastSync: 'food-expiry.last-sync'
 };
-const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' };
+const defaults = { alertWindow: 30, tab: 'dashboard' as 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes' };
 const activeFormDraftKey = 'food-expiry.active-form-draft';
 interface ActiveFormDraft {
   kind: 'item' | 'nutrition';
@@ -218,7 +240,8 @@ interface ActiveFormDraft {
 }
 const state: {
   items: FoodItem[];
-  tab: 'dashboard' | 'items' | 'nutrition' | 'settings';
+  tab: 'dashboard' | 'items' | 'nutrition' | 'settings' | 'recipes';
+  recipeDetailId?: string;
   profile?: Profile;
   profiles: Profile[];
   foods: CatalogFood[];
@@ -272,8 +295,18 @@ let recipeEditorState: {
   name: string;
   servings: string;
   ingredients: RecipeIngredient[];
-  returnTo?: 'log' | { kind: 'detail'; recipeId: string; entryId?: string };
+  cuisine: Cuisine;
+  type?: RecipeType;
+  instructions: string;
+  instructionsMode: 'write' | 'preview';
+  returnTo?: 'log' | 'recipes' | { kind: 'detail'; recipeId: string; entryId?: string } | { kind: 'page'; recipeId: string };
 } | undefined;
+const recipeFilters = {
+  search: '',
+  cuisine: 'all' as RecipeCuisineFilter,
+  type: 'all' as RecipeTypeFilter,
+  sort: 'az' as RecipeSortKey
+};
 let recipeDetailEntryId: string | undefined;
 let foodEditorState: { foodId: string; returnTo?: 'log' } | undefined;
 let usdaEditDraft: { sourceId: string; dataType: NutritionData['dataType']; gramWeight?: number } | undefined;
@@ -540,6 +573,7 @@ function render(): void {
         <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}>Overview</button>
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}>My food</button>
         <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}>Nutrition</button>
+        <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}>Recipes</button>
       </nav>
       <div class="top-actions">
         <span class="sync-pill ${navigator.onLine ? '' : 'offline'}"><i></i>${navigator.onLine ? escapeHtml(state.syncStatus) : 'Offline'}</span>
@@ -555,9 +589,11 @@ function render(): void {
           <span class="banner-arrow">→</span>
         </button>` : ''}
       <div class="page-heading">
-        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : 'A little planning makes a lot of difference.'}</p></div>
+        <div><p class="eyebrow">${new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</p><h1>${state.tab === 'settings' ? 'Settings' : state.tab === 'items' ? 'Your pantry' : state.tab === 'nutrition' ? 'Nutrition' : state.tab === 'recipes' ? 'Recipes' : 'Good food, no waste.'}</h1><p class="subtitle">${state.tab === 'settings' ? 'Keep your data safe and your devices in sync.' : state.tab === 'items' ? `${active.length} ${active.length === 1 ? 'item' : 'items'} in your pantry` : state.tab === 'nutrition' ? escapeHtml(state.profile.name) : state.tab === 'recipes' ? `${state.recipes.filter((recipe) => !recipe.deletedAt).length} ${state.recipes.filter((recipe) => !recipe.deletedAt).length === 1 ? 'recipe' : 'recipes'}` : 'A little planning makes a lot of difference.'}</p></div>
         ${state.tab === 'nutrition'
           ? '<div class="page-heading-actions"><button class="button primary" data-action="log-food">Log food</button><button class="button primary add-button" data-action="add"><span>Add food</span></button></div>'
+          : state.tab === 'recipes'
+            ? '<div class="page-heading-actions"><button class="button primary" data-action="new-recipe"><span>New recipe</span></button></div>'
           : state.tab === 'dashboard' || state.tab === 'items'
             ? '<button class="button primary add-button" data-action="add"><span>Add food</span></button>'
             : ''}
@@ -565,15 +601,17 @@ function render(): void {
       ${state.tab === 'dashboard' ? renderDashboard(active, expiring, expired) : ''}
       ${state.tab === 'items' ? renderItems(active) : ''}
       ${state.tab === 'nutrition' ? renderNutrition() : ''}
+      ${state.tab === 'recipes' ? renderRecipesPage() : ''}
       ${state.tab === 'settings' ? renderSettings(lastSync, stale) : ''}
       <nav class="bottom-nav" aria-label="Main navigation">
         <button type="button" class="${state.tab === 'dashboard' ? 'selected' : ''}" data-tab="dashboard"${state.tab === 'dashboard' ? ' aria-current="page"' : ''}><span>⌂</span>Overview</button>
         <button type="button" class="${state.tab === 'items' ? 'selected' : ''}" data-tab="items"${state.tab === 'items' ? ' aria-current="page"' : ''}><span>▤</span>My food</button>
         <button type="button" class="${state.tab === 'nutrition' ? 'selected' : ''}" data-tab="nutrition"${state.tab === 'nutrition' ? ' aria-current="page"' : ''}><span>♡</span>Nutrition</button>
-        <button type="button" class="${state.tab === 'settings' ? 'selected' : ''}" data-tab="settings"${state.tab === 'settings' ? ' aria-current="page"' : ''}><span>⚙</span>Settings</button>
+        <button type="button" class="${state.tab === 'recipes' ? 'selected' : ''}" data-tab="recipes"${state.tab === 'recipes' ? ' aria-current="page"' : ''}><span>▦</span>Recipes</button>
       </nav>
     </section>
   `;
+  if (state.tab === 'recipes' && state.recipeDetailId) mountRecipeDetailInstructions();
   if (restoreActiveFormDraft()) render();
   syncAppNotice();
 }
@@ -788,6 +826,145 @@ function renderNutrition(): string {
     ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button primary" data-action="settings">Open Settings</button></section>' : groups}
     <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
     ${renderHistory(profile, tracked)}`;
+}
+
+function appendInstructionInlineNodes(parent: HTMLElement, nodes: InstructionInline[]): void {
+  for (const node of nodes) {
+    if (node.kind === 'text') {
+      parent.appendChild(document.createTextNode(node.text));
+    } else if (node.kind === 'lineBreak') {
+      parent.appendChild(document.createElement('br'));
+    } else if (node.kind === 'boldItalic') {
+      const strong = document.createElement('strong');
+      const emphasis = document.createElement('em');
+      strong.appendChild(emphasis);
+      appendInstructionInlineNodes(emphasis, node.children);
+      parent.appendChild(strong);
+    } else {
+      const element = document.createElement(node.kind === 'bold' ? 'strong' : 'em');
+      appendInstructionInlineNodes(element, node.children);
+      parent.appendChild(element);
+    }
+  }
+}
+
+function appendInstructionBlocks(parent: HTMLElement, blocks: InstructionBlock[]): void {
+  for (const block of blocks) {
+    if (block.kind === 'paragraph') {
+      const paragraph = document.createElement('p');
+      appendInstructionInlineNodes(paragraph, block.children);
+      parent.appendChild(paragraph);
+    } else {
+      const list = document.createElement(block.kind === 'bulletList' ? 'ul' : 'ol');
+      for (const item of block.items) {
+        const listItem = document.createElement('li');
+        appendInstructionInlineNodes(listItem, item);
+        list.appendChild(listItem);
+      }
+      parent.appendChild(list);
+    }
+  }
+}
+
+/** Render instructions into a host element using DOM nodes only — never HTML. */
+function mountInstructions(host: HTMLElement | null, text: string): void {
+  if (!host) return;
+  host.replaceChildren();
+  appendInstructionBlocks(host, parseInstructions(text));
+}
+
+function mountRecipeDetailInstructions(): void {
+  const recipe = state.recipes.find((candidate) => candidate.id === state.recipeDetailId);
+  mountInstructions(document.getElementById('recipe-instructions-body'), recipe?.instructions ?? '');
+}
+
+function recipeBadgeHtml(recipe: Recipe): string {
+  const cuisine = recipeCuisine(recipe);
+  return `<span class="recipe-badge">${escapeHtml(cuisine)}</span>${recipe.type ? `<span class="recipe-badge recipe-type-badge">${escapeHtml(recipe.type)}</span>` : ''}`;
+}
+
+function recipeCardHtml(recipe: Recipe): string {
+  const { foods, recipes } = recipeLookups();
+  const calc = recipePerServing(recipe, foods, recipes);
+  const nutrition = calc.unresolved.length > 0
+    ? '<span class="recipe-card-warning" title="Waiting for ingredients to sync">⚠</span>'
+    : calc.perServing.calories !== undefined
+      ? `${formatNutrientValue('calories', calc.perServing.calories)} cal/serving`
+      : 'No nutrition data';
+  return `<button type="button" class="recipe-card" data-action="open-recipe" data-id="${escapeHtml(recipe.id)}">
+    <span class="recipe-card-top"><strong>${escapeHtml(recipe.name)}</strong><span class="recipe-card-badges">${recipeBadgeHtml(recipe)}</span></span>
+    <span class="recipe-card-meta">${nutrition} · ${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} · Makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}</span>
+  </button>`;
+}
+
+function renderRecipesPage(): string {
+  if (state.recipeDetailId) return renderRecipeDetailPage(state.recipeDetailId);
+  const activeRecipes = state.recipes.filter((recipe) => !recipe.deletedAt);
+  if (!activeRecipes.length) {
+    return `<section class="card recipe-empty"><div class="empty-state"><span>▦</span><h2>No recipes yet</h2><p>Add a recipe to get started.</p><button class="button primary" data-action="new-recipe">New recipe</button></div></section>`;
+  }
+  const matching = filterRecipes(state.recipes, recipeFilters);
+  const filtersActive = recipeFiltersActive(recipeFilters);
+  const cuisineOptions = CUISINES.map((cuisine) =>
+    `<option value="${escapeHtml(cuisine)}" ${recipeFilters.cuisine === cuisine ? 'selected' : ''}>${escapeHtml(cuisine)}</option>`).join('');
+  const typeOptions = RECIPE_TYPES.map((type) =>
+    `<option value="${escapeHtml(type)}" ${recipeFilters.type === type ? 'selected' : ''}>${escapeHtml(type)}</option>`).join('');
+  const sortOptions = ([
+    ['az', 'A-Z'], ['za', 'Z-A'], ['newest', 'Newest'], ['oldest', 'Oldest']
+  ] as const).map(([value, label]) =>
+    `<option value="${value}" ${recipeFilters.sort === value ? 'selected' : ''}>${label}</option>`).join('');
+  return `
+    <section class="card recipe-filters">
+      <label class="search-box"><span>⌕</span><input id="recipe-search" type="search" placeholder="Search recipes" value="${escapeHtml(recipeFilters.search)}" aria-label="Search recipes" /></label>
+      <label class="select-box"><span class="sr-only">Filter by cuisine</span><select id="recipe-cuisine-filter" aria-label="Filter by cuisine"><option value="all" ${recipeFilters.cuisine === 'all' ? 'selected' : ''}>All cuisines</option>${cuisineOptions}</select></label>
+      <label class="select-box"><span class="sr-only">Filter by type</span><select id="recipe-type-filter" aria-label="Filter by type"><option value="all" ${recipeFilters.type === 'all' ? 'selected' : ''}>All types</option><option value="not-set" ${recipeFilters.type === 'not-set' ? 'selected' : ''}>Not set</option>${typeOptions}</select></label>
+      <label class="select-box"><span class="sr-only">Sort recipes</span><select id="recipe-sort" aria-label="Sort recipes">${sortOptions}</select></label>
+      ${filtersActive ? '<button type="button" class="button secondary" data-action="clear-recipe-filters">Clear filters</button>' : ''}
+    </section>
+    ${matching.length
+      ? `<section class="recipe-grid">${matching.map(recipeCardHtml).join('')}</section><p class="list-footnote">${matching.length} ${matching.length === 1 ? 'recipe' : 'recipes'}</p>`
+      : '<section class="card recipe-empty"><div class="empty-state"><span>⌕</span><h2>No recipes match these filters.</h2><button class="button secondary" data-action="clear-recipe-filters">Clear filters</button></div></section>'}`;
+}
+
+function renderRecipeDetailPage(recipeId: string): string {
+  const recipe = state.recipes.find((candidate) => candidate.id === recipeId);
+  if (!recipe || recipe.deletedAt) {
+    return `<section class="card recipe-detail"><button type="button" class="text-button recipe-back" data-action="recipe-back">← Back to recipes</button><div class="empty-state"><h2>This recipe was deleted</h2><button type="button" class="button secondary" data-action="recipe-back">Back to recipes</button></div></section>`;
+  }
+  const { foods: foodMap, recipes: recipeMap } = recipeLookups();
+  const calc = recipePerServing(recipe, foodMap, recipeMap);
+  const unresolved = calc.unresolved.length > 0;
+  const macro = (key: NutrientKey, unit: string) => {
+    const value = calc.perServing[key];
+    return value !== undefined ? `${formatNutrientValue(key, value)} ${unit}` : '—';
+  };
+  const nutritionHtml = unresolved
+    ? '<p class="notice warning">Waiting for ingredients to sync</p>'
+    : `<div class="nutrition-macro-grid recipe-detail-macros">
+        <div><strong>${macro('calories', 'cal')}</strong><span>Calories</span></div>
+        <div><strong>${macro('protein', 'g')}</strong><span>Protein</span></div>
+        <div><strong>${macro('totalCarbs', 'g')}</strong><span>Carbs</span></div>
+        <div><strong>${macro('totalFat', 'g')}</strong><span>Fat</span></div>
+      </div>`;
+  const ingredientRows = recipe.ingredients
+    .map((ingredient) => `<div class="recipe-detail-ingredient">${escapeHtml(recipeIngredientLine(ingredient, foodMap, recipeMap))}</div>`)
+    .join('');
+  return `<section class="card recipe-detail">
+    <button type="button" class="text-button recipe-back" data-action="recipe-back">← Back to recipes</button>
+    <div class="recipe-detail-heading">
+      <h2>${escapeHtml(recipe.name)}</h2>
+      <div class="recipe-card-badges">${recipeBadgeHtml(recipe)}</div>
+      <p class="serving-summary">Makes ${recipe.servings} serving${recipe.servings === 1 ? '' : 's'}</p>
+    </div>
+    <section class="recipe-detail-section"><p class="eyebrow">PER SERVING</p>${nutritionHtml}</section>
+    <section class="recipe-detail-section"><p class="eyebrow">INGREDIENTS</p><div class="recipe-detail-ingredients">${ingredientRows}</div></section>
+    ${recipe.instructions?.trim() ? `<section class="recipe-detail-section"><p class="eyebrow">INSTRUCTIONS</p><div id="recipe-instructions-body" class="recipe-instructions rendered-instructions"></div></section>` : ''}
+    <div class="dialog-actions recipe-detail-actions">
+      <button type="button" class="button secondary" data-action="edit-recipe-page" data-id="${escapeHtml(recipe.id)}">Edit</button>
+      <button type="button" class="button secondary" data-action="delete-recipe-page" data-id="${escapeHtml(recipe.id)}">Delete</button>
+      <button type="button" class="button primary" data-action="log-recipe-page" data-id="${escapeHtml(recipe.id)}">Log</button>
+    </div>
+  </section>`;
 }
 
 function niceStep(target: number): number {
@@ -1529,7 +1706,8 @@ function renderLogRecipesBody(search: string): string {
       : calc.perServing.calories !== undefined
         ? `${formatNutrientValue('calories', calc.perServing.calories)} cal/serving`
         : 'No nutrition data';
-    return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)}</strong><small>${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} · ${meta}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-recipe" data-id="${escapeHtml(recipe.id)}">Edit</button><button type="button" class="text-button" data-action="delete-recipe" data-id="${escapeHtml(recipe.id)}">Delete</button></div></div>`;
+    const cuisineType = `${recipeCuisine(recipe)}${recipe.type ? ` · ${recipe.type}` : ''}`;
+    return `<div class="recipe-list-row"><button type="button" class="recipe-select-btn" data-action="log-select-recipe" data-id="${escapeHtml(recipe.id)}"><strong>${escapeHtml(recipe.name)}</strong><small>${escapeHtml(cuisineType)} · ${recipe.ingredients.length} ingredient${recipe.ingredients.length === 1 ? '' : 's'} · ${meta}</small></button><div class="row-actions"><button type="button" class="text-button" data-action="edit-recipe" data-id="${escapeHtml(recipe.id)}">Edit</button><button type="button" class="text-button" data-action="delete-recipe" data-id="${escapeHtml(recipe.id)}">Delete</button></div></div>`;
   }).join('')}</div>`;
 }
 
@@ -1837,6 +2015,32 @@ function showRecipeEditor(): void {
       }).join('')
     : '<p class="empty-note">No ingredients added yet.</p>';
 
+  const cuisineOptions = CUISINES.map((cuisine) =>
+    `<option value="${escapeHtml(cuisine)}" ${recipeEditorState!.cuisine === cuisine ? 'selected' : ''}>${escapeHtml(cuisine)}</option>`).join('');
+  const typeOptions = RECIPE_TYPES.map((type) =>
+    `<option value="${escapeHtml(type)}" ${recipeEditorState!.type === type ? 'selected' : ''}>${escapeHtml(type)}</option>`).join('');
+  const writeMode = recipeEditorState.instructionsMode !== 'preview';
+  const instructionsSection = `
+      <div class="recipe-instructions-section">
+        <div class="section-title instruction-section-head">
+          <h3>Instructions</h3>
+          <div class="instruction-mode-toggle" role="group" aria-label="Instructions mode">
+            <button type="button" class="chip ${writeMode ? 'active' : ''}" data-action="recipe-instructions-mode" data-mode="write">Write</button>
+            <button type="button" class="chip ${writeMode ? '' : 'active'}" data-action="recipe-instructions-mode" data-mode="preview">Preview</button>
+          </div>
+        </div>
+        ${writeMode ? `
+        <div class="instruction-toolbar" role="toolbar" aria-label="Formatting">
+          <button type="button" class="chip" data-action="recipe-format" data-format="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+          <button type="button" class="chip" data-action="recipe-format" data-format="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+          <button type="button" class="chip" data-action="recipe-format" data-format="bullet" title="Bulleted list">• List</button>
+          <button type="button" class="chip" data-action="recipe-format" data-format="numbered" title="Numbered list">1. List</button>
+        </div>
+        <textarea id="recipe-instructions" class="text-field recipe-instructions-input" rows="9" placeholder="Describe how to make this recipe…">${escapeHtml(recipeEditorState.instructions)}</textarea>
+        <p id="recipe-instructions-meta" class="instruction-meta"></p>` : `
+        <div id="recipe-instructions-preview" class="recipe-instructions rendered-instructions"></div>`}
+      </div>`;
+
   dialog.innerHTML = `
     <form id="recipe-form" class="nutrition-detail-dialog">
       <div class="dialog-heading"><div><p class="eyebrow">${isEditing ? 'EDIT RECIPE' : 'NEW RECIPE'}</p><h2>${isEditing ? 'Edit recipe' : 'Add recipe'}</h2></div><button type="button" class="close-button" data-action="cancel-recipe-editor">×</button></div>
@@ -1844,6 +2048,10 @@ function showRecipeEditor(): void {
       <input id="recipe-name" class="text-field" maxlength="80" value="${escapeHtml(recipeEditorState.name)}" placeholder="e.g. Overnight oats" required />
       <label class="field-label" for="recipe-servings">Makes (servings)</label>
       <input id="recipe-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${escapeHtml(recipeEditorState.servings)}" required />
+      <label class="field-label" for="recipe-cuisine">Cuisine</label>
+      <select id="recipe-cuisine" class="text-field">${cuisineOptions}</select>
+      <label class="field-label" for="recipe-type">Type <span class="muted">(optional)</span></label>
+      <select id="recipe-type" class="text-field"><option value="" ${recipeEditorState.type ? '' : 'selected'}>Not set</option>${typeOptions}</select>
       <div class="recipe-ingredients-header">
         <h3>Ingredients</h3>
         <div class="recipe-ingredients-actions">
@@ -1852,6 +2060,7 @@ function showRecipeEditor(): void {
         </div>
       </div>
       <div class="recipe-ingredients-list">${ingredientsHtml}</div>
+      ${instructionsSection}
       <div class="recipe-preview-section">
         <p class="eyebrow">PER-SERVING PREVIEW</p>
         <div id="recipe-live-preview">${recipePreviewHtml()}</div>
@@ -1862,6 +2071,26 @@ function showRecipeEditor(): void {
       </div>
     </form>`;
   openDialog(dialog);
+  updateRecipeInstructionsMeta();
+  if (!writeMode) {
+    mountInstructions(document.getElementById('recipe-instructions-preview'), recipeEditorState.instructions);
+  }
+}
+
+function updateRecipeInstructionsMeta(): void {
+  const meta = document.getElementById('recipe-instructions-meta');
+  const textarea = document.querySelector<HTMLTextAreaElement>('#recipe-instructions');
+  if (!meta || !textarea || !recipeEditorState) return;
+  const normalized = normalizeInstructions(textarea.value);
+  const chars = Array.from(normalized).length;
+  const bytes = new TextEncoder().encode(normalized).length;
+  const problem = instructionsError(normalized);
+  const nearLimit = chars >= INSTRUCTIONS_COUNTER_AT || bytes >= INSTRUCTIONS_MAX_BYTES * 0.9;
+  meta.textContent = [
+    nearLimit || problem ? `${chars.toLocaleString('en-US')} / ${INSTRUCTIONS_MAX_CHARS.toLocaleString('en-US')} characters` : '',
+    problem ?? ''
+  ].filter(Boolean).join(' · ');
+  meta.classList.toggle('error', Boolean(problem));
 }
 
 function recipeWouldCycle(recipeId: string, ingredients: RecipeIngredient[]): boolean {
@@ -2182,6 +2411,7 @@ document.addEventListener('click', async (event) => {
   const tab = button.dataset.tab as typeof state.tab | undefined;
   if (tab) {
     state.tab = tab;
+    state.recipeDetailId = undefined;
     state.expiringOnly = false;
     state.expiredOnly = false;
     render();
@@ -2261,7 +2491,10 @@ document.addEventListener('click', async (event) => {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
       if (recipe) showLogRecipeDialog(recipe); return;
     } else if (action === 'add-recipe') {
-      recipeEditorState = { name: '', servings: '1', ingredients: [], returnTo: 'log' };
+      recipeEditorState = { name: '', servings: '1', ingredients: [], cuisine: 'Misc', instructions: '', instructionsMode: 'write', returnTo: 'log' };
+      showRecipeEditor(); return;
+    } else if (action === 'new-recipe') {
+      recipeEditorState = { name: '', servings: '1', ingredients: [], cuisine: 'Misc', instructions: '', instructionsMode: 'write', returnTo: 'recipes' };
       showRecipeEditor(); return;
     } else if (action === 'edit-recipe' && id) {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
@@ -2271,6 +2504,10 @@ document.addEventListener('click', async (event) => {
         name: recipe.name,
         servings: String(recipe.servings),
         ingredients: recipe.ingredients.map((ing) => ({ ...ing })),
+        cuisine: recipe.cuisine ?? 'Misc',
+        ...(recipe.type ? { type: recipe.type } : {}),
+        instructions: recipe.instructions ?? '',
+        instructionsMode: 'write',
         returnTo: 'log'
       };
       showRecipeEditor(); return;
@@ -2282,9 +2519,87 @@ document.addEventListener('click', async (event) => {
         name: recipe.name,
         servings: String(recipe.servings),
         ingredients: recipe.ingredients.map((ing) => ({ ...ing })),
+        cuisine: recipe.cuisine ?? 'Misc',
+        ...(recipe.type ? { type: recipe.type } : {}),
+        instructions: recipe.instructions ?? '',
+        instructionsMode: 'write',
         returnTo: { kind: 'detail', recipeId: recipe.id, entryId: recipeDetailEntryId }
       };
       showRecipeEditor(); return;
+    } else if (action === 'edit-recipe-page' && id) {
+      const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!recipe) throw new Error('This recipe no longer exists.');
+      state.recipeDetailId = recipe.id;
+      recipeEditorState = {
+        recipeId: recipe.id,
+        name: recipe.name,
+        servings: String(recipe.servings),
+        ingredients: recipe.ingredients.map((ing) => ({ ...ing })),
+        cuisine: recipe.cuisine ?? 'Misc',
+        ...(recipe.type ? { type: recipe.type } : {}),
+        instructions: recipe.instructions ?? '',
+        instructionsMode: 'write',
+        returnTo: { kind: 'page', recipeId: recipe.id }
+      };
+      showRecipeEditor(); return;
+    } else if (action === 'open-recipe' && id) {
+      state.recipeDetailId = id;
+      render(); return;
+    } else if (action === 'recipe-back') {
+      state.recipeDetailId = undefined;
+      render(); return;
+    } else if (action === 'log-recipe-page' && id) {
+      const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!recipe) throw new Error('This recipe no longer exists.');
+      showLogRecipeDialog(recipe, 1, today(), ''); return;
+    } else if (action === 'delete-recipe-page' && id) {
+      const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!recipe) return;
+      const usedBy = state.recipes.filter((r) => !r.deletedAt && r.id !== recipe.id && r.ingredients.some((ingredient) => ingredient.recipeId === recipe.id));
+      const recipeNote = usedBy.length
+        ? ` ${usedBy.length} recipe${usedBy.length === 1 ? '' : 's'} use${usedBy.length === 1 ? 's' : ''} it as an ingredient (${usedBy.map((r) => r.name).join(', ')}); they will keep working.`
+        : '';
+      if (!window.confirm(`Delete recipe "${recipe.name}"? Past log entries will not be affected.${recipeNote}`)) return;
+      setBusy('Deleting…');
+      const now = new Date().toISOString();
+      await repository.saveRecipe({ ...recipe, deletedAt: now, updatedAt: now });
+      state.recipeDetailId = undefined;
+      await reload();
+      scheduleSync();
+      state.notice = 'Recipe deleted.';
+      syncAppNotice();
+      return;
+    } else if (action === 'clear-recipe-filters') {
+      recipeFilters.search = '';
+      recipeFilters.cuisine = 'all';
+      recipeFilters.type = 'all';
+      recipeFilters.sort = 'az';
+      render(); return;
+    } else if (action === 'recipe-format') {
+      const textarea = document.querySelector<HTMLTextAreaElement>('#recipe-instructions');
+      if (!textarea || !recipeEditorState) return;
+      const format = button.dataset.format;
+      const edit = format === 'bold' ? toggleInlineMarker(textarea.value, textarea.selectionStart, textarea.selectionEnd, '**')
+        : format === 'italic' ? toggleInlineMarker(textarea.value, textarea.selectionStart, textarea.selectionEnd, '*')
+        : format === 'bullet' ? toggleListMarker(textarea.value, textarea.selectionStart, textarea.selectionEnd, 'bullet')
+        : format === 'numbered' ? toggleListMarker(textarea.value, textarea.selectionStart, textarea.selectionEnd, 'numbered')
+        : undefined;
+      if (edit) {
+        textarea.value = edit.text;
+        textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+        recipeEditorState.instructions = edit.text;
+        updateRecipeInstructionsMeta();
+      }
+      textarea.focus();
+      return;
+    } else if (action === 'recipe-instructions-mode') {
+      const mode = button.dataset.mode;
+      if (!recipeEditorState || (mode !== 'write' && mode !== 'preview')) return;
+      const textarea = document.querySelector<HTMLTextAreaElement>('#recipe-instructions');
+      if (textarea) recipeEditorState.instructions = textarea.value;
+      recipeEditorState.instructionsMode = mode;
+      showRecipeEditor();
+      return;
     } else if (action === 'delete-recipe' && id) {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
       if (!recipe) return;
@@ -2380,6 +2695,12 @@ document.addEventListener('click', async (event) => {
       recipeEditorState = undefined;
       recipeNewFoodReturn = false;
       if (returnTo === 'log') showLogDialog();
+      else if (returnTo === 'recipes') document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      else if (returnTo && typeof returnTo === 'object' && returnTo.kind === 'page') {
+        state.recipeDetailId = returnTo.recipeId;
+        render();
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      }
       else if (returnTo && typeof returnTo === 'object') showRecipeDetailDialog(returnTo.recipeId, returnTo.entryId);
       else document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       return;
@@ -2823,6 +3144,32 @@ document.addEventListener('keydown', (event) => {
   target.click();
 });
 
+document.addEventListener('keydown', (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLTextAreaElement) || target.id !== 'recipe-instructions' || event.isComposing) return;
+  const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey;
+  if (shortcut && (event.key === 'b' || event.key === 'B' || event.key === 'i' || event.key === 'I')) {
+    event.preventDefault();
+    const marker = event.key.toLowerCase() === 'b' ? '**' as const : '*' as const;
+    const edit = toggleInlineMarker(target.value, target.selectionStart, target.selectionEnd, marker);
+    target.value = edit.text;
+    target.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+    if (recipeEditorState) recipeEditorState.instructions = edit.text;
+    updateRecipeInstructionsMeta();
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    const edit = instructionsEnter(target.value, target.selectionStart);
+    if (edit) {
+      event.preventDefault();
+      target.value = edit.text;
+      target.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+      if (recipeEditorState) recipeEditorState.instructions = edit.text;
+      updateRecipeInstructionsMeta();
+    }
+  }
+});
+
 document.addEventListener('submit', async (event) => {
   if (busyMessage) {
     event.preventDefault();
@@ -2993,6 +3340,16 @@ document.addEventListener('submit', async (event) => {
       if (recipeEditorState.recipeId && recipeWouldCycle(recipeEditorState.recipeId, ingredients)) {
         throw new Error('A recipe cannot contain itself, even through other recipes.');
       }
+      const cuisineValue = (form.querySelector('#recipe-cuisine') as HTMLSelectElement | null)?.value ?? '';
+      const cuisine = CUISINES.find((candidate) => candidate === cuisineValue);
+      if (!cuisine) throw new Error('Choose a cuisine.');
+      const typeValue = (form.querySelector('#recipe-type') as HTMLSelectElement | null)?.value ?? '';
+      const type = RECIPE_TYPES.find((candidate) => candidate === typeValue);
+      const instructionsRaw = (form.querySelector('#recipe-instructions') as HTMLTextAreaElement | null)?.value
+        ?? recipeEditorState.instructions;
+      const instructions = normalizeInstructions(instructionsRaw);
+      const instructionProblem = instructionsError(instructions);
+      if (instructionProblem) throw new Error(instructionProblem);
       const existing = recipeEditorState.recipeId ? state.recipes.find((r) => r.id === recipeEditorState!.recipeId) : undefined;
       const now = new Date().toISOString();
       const recipe: Recipe = {
@@ -3000,11 +3357,17 @@ document.addEventListener('submit', async (event) => {
         name,
         servings,
         ingredients,
+        cuisine,
+        ...(type ? { type } : {}),
+        ...(instructions.trim() ? { instructions } : {}),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now
       };
-      await repository.saveRecipe(recipe);
       const returnTo = recipeEditorState.returnTo;
+      if (returnTo && typeof returnTo === 'object' && returnTo.kind === 'page') {
+        state.recipeDetailId = recipe.id;
+      }
+      await repository.saveRecipe(recipe);
       recipeEditorState = undefined;
       await reload();
       scheduleSync();
@@ -3013,6 +3376,10 @@ document.addEventListener('submit', async (event) => {
         logDialogTab = 'recipes';
         const search = document.querySelector<HTMLInputElement>('#log-recipe-search')?.value ?? '';
         showLogDialog(search);
+      } else if (returnTo === 'recipes') {
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      } else if (returnTo && typeof returnTo === 'object' && returnTo.kind === 'page') {
+        document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       } else if (returnTo && typeof returnTo === 'object') {
         showRecipeDetailDialog(recipe.id, returnTo.entryId);
       } else {
@@ -3303,6 +3670,21 @@ document.addEventListener('change', async (event) => {
       return first.expirationDate.localeCompare(second.expirationDate);
     });
     render();
+  } else if (target instanceof HTMLSelectElement && target.id === 'recipe-cuisine-filter') {
+    recipeFilters.cuisine = CUISINES.includes(target.value as Cuisine) || target.value === 'all'
+      ? target.value as RecipeCuisineFilter
+      : 'all';
+    render();
+  } else if (target instanceof HTMLSelectElement && target.id === 'recipe-type-filter') {
+    recipeFilters.type = target.value === 'all' || target.value === 'not-set' || RECIPE_TYPES.includes(target.value as RecipeType)
+      ? target.value as RecipeTypeFilter
+      : 'all';
+    render();
+  } else if (target instanceof HTMLSelectElement && target.id === 'recipe-sort') {
+    recipeFilters.sort = (['az', 'za', 'newest', 'oldest'] as const).includes(target.value as RecipeSortKey)
+      ? target.value as RecipeSortKey
+      : 'az';
+    render();
   }
 });
 
@@ -3346,6 +3728,20 @@ document.addEventListener('input', (event) => {
   if (target instanceof HTMLInputElement && target.id === 'log-recipe-search') {
     const body = document.querySelector('#log-dialog-body');
     if (body) body.innerHTML = renderLogRecipesBody(target.value);
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === 'recipe-search') {
+    recipeFilters.search = target.value;
+    const cursor = target.selectionStart;
+    render();
+    const search = document.querySelector<HTMLInputElement>('#recipe-search');
+    search?.focus();
+    if (cursor !== null) search?.setSelectionRange(cursor, cursor);
+    return;
+  }
+  if (target instanceof HTMLTextAreaElement && target.id === 'recipe-instructions') {
+    if (recipeEditorState) recipeEditorState.instructions = target.value;
+    updateRecipeInstructionsMeta();
     return;
   }
   if (target instanceof HTMLInputElement && target.name?.startsWith('target-') && target.closest('#goals-form')) {

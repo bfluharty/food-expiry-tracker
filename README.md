@@ -22,6 +22,8 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Track named household profiles, nutrient goals, daily food logs, and 7/30-day nutrition history.
 - Keep a household-wide catalog of pantry foods with nutrition independently of pantry quantities.
 - Create household-wide recipes from catalog foods and log recipe servings in one step.
+- Browse recipes on a dedicated Recipes tab with search, cuisine/type filters, sorting, and a detail page showing ingredients, instructions, and per-serving nutrition.
+- Write recipe instructions with bold, italic, bulleted and numbered lists in a safe markdown subset.
 - Export and import nutrition profiles, catalog foods, recipes, and log entries as a JSON backup.
 - Post an 08:00 America/New_York Slack digest of items in their effective notification window.
 - Keep the legacy unauthenticated CSV upload Function URL as an alternative server-side write path.
@@ -190,6 +192,10 @@ Browser persistence is not guaranteed. The Settings screen can request `navigato
 ## Nutrition storage and sync
 
 Nutrition tracking uses the separate `NutritionDataV1` DynamoDB table and the `/nutrition-sync` route on the existing sync Lambda. Profiles, catalog foods, and recipes (`RECIPE/<recipeId>`) are household-wide; log entries are scoped by profile and sync cursor. Concurrent edits to one recipe on two devices use last-write-wins on `updatedAt`, keeping the later edit for the whole recipe. Local writes remain in IndexedDB and are queued with `syncPending` until nutrition sync succeeds.
+
+Recipes may carry `cuisine` (American, Italian, Asian, Mexican, Mediterranean, or Misc; missing values read as Misc), an optional `type` (Breakfast, Entree, Side, Snack, Dessert, or Drink), and `instructions` written in a limited markdown subset (bold, italic, bulleted and numbered lists; rendered as DOM nodes, never HTML). Instructions are limited to 8,000 characters and 12,000 UTF-8 bytes, and a serialized recipe record may be up to 16 KB. Legacy recipes without the new fields remain valid and are only rewritten when edited. The JSON nutrition backup includes the new fields and validates them on import.
+
+Deploy order matters for recipe fields: deploy the AWS stack (backend validation) before releasing the web app. An older client that saves a recipe without `cuisine`, `type`, or `instructions` overwrites the whole record and drops those fields for that recipe, so keep the rollout window short.
 
 Log history is retained indefinitely by default. The server constant `LOG_RETENTION_MONTHS` defaults to `0`; set it above `0` to expire old log records through DynamoDB TTL. At 10 entries per day across 4 profiles, about a year of history is roughly 9 MB, so the retention setting is optional rather than a free-tier necessity.
 

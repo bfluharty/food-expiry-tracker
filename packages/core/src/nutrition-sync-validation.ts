@@ -2,7 +2,8 @@ import { isValidIsoDate, todayInTimezone } from './dates.js';
 import { canonicalBarcode } from './barcode.js';
 import { foodIdForKey } from './catalog.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
-import { LOG_MEALS, type CatalogFood, type LogEntry, type LogMeal, type NutritionSyncRequest, type Profile, type Recipe } from './types.js';
+import { CUISINES, LOG_MEALS, RECIPE_TYPES, type CatalogFood, type Cuisine, type LogEntry, type LogMeal, type NutritionSyncRequest, type Profile, type Recipe, type RecipeType } from './types.js';
+import { instructionsError } from './instructions.js';
 import { nutritionValidationError } from './nutrition-validation.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -10,6 +11,7 @@ const timestamp = (value: unknown) => typeof value === 'string' && Number.isFini
 const validId = (value: unknown) => typeof value === 'string' && uuid.test(value);
 const validNumbers = (value: unknown): value is Record<string, number> => typeof value === 'object' && value !== null && Object.entries(value).every(([key, number]) => NUTRIENT_KEYS.includes(key as typeof NUTRIENT_KEYS[number]) && typeof number === 'number' && Number.isFinite(number) && number >= 0);
 const sizeOk = (value: unknown) => JSON.stringify(value).length <= 4096;
+const recipeSizeOk = (value: unknown) => JSON.stringify(value).length <= 16384;
 
 function profileError(value: unknown): string | undefined {
   const profile = value as Profile;
@@ -78,7 +80,14 @@ function recipeError(value: unknown): string | undefined {
     if (typeof ingredient.servings !== 'number' || !Number.isFinite(ingredient.servings) || ingredient.servings <= 0 || ingredient.servings > 1000 || Number(ingredient.servings.toFixed(5)) !== ingredient.servings) return 'has ingredient with invalid servings';
   }
   if (!timestamp(recipe.createdAt) || !timestamp(recipe.updatedAt) || (recipe.deletedAt && !timestamp(recipe.deletedAt))) return 'has invalid timestamps';
-  return sizeOk(recipe) ? undefined : 'exceeds 4 KB';
+  if (recipe.cuisine !== undefined && !CUISINES.includes(recipe.cuisine as Cuisine)) return 'has invalid cuisine';
+  if (recipe.type !== undefined && !RECIPE_TYPES.includes(recipe.type as RecipeType)) return 'has invalid type';
+  if (recipe.instructions !== undefined) {
+    if (typeof recipe.instructions !== 'string') return 'has invalid instructions';
+    const instructionProblem = instructionsError(recipe.instructions);
+    if (instructionProblem) return instructionProblem;
+  }
+  return recipeSizeOk(recipe) ? undefined : 'exceeds 16 KB';
 }
 
 export function nutritionSyncRequestError(value: unknown): string | undefined {

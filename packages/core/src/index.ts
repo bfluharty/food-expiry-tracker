@@ -18,3 +18,5 @@ export * from './tracking.js';
 export * from './catalog.js';
 export * from './nutrition-sync-validation.js';
 export * from './recipes.js';
+export * from './instructions.js';
+export * from './recipe-filters.js';

@@ -160,11 +160,20 @@ export interface RecipeIngredient {
   servings: number;
 }
 
+export const CUISINES = ['American', 'Italian', 'Asian', 'Mexican', 'Mediterranean', 'Misc'] as const;
+export type Cuisine = typeof CUISINES[number];
+
+export const RECIPE_TYPES = ['Breakfast', 'Entree', 'Side', 'Snack', 'Dessert', 'Drink'] as const;
+export type RecipeType = typeof RECIPE_TYPES[number];
+
 export interface Recipe {
   id: string;
   name: string;
   servings: number;
   ingredients: RecipeIngredient[];
+  instructions?: string;
+  cuisine?: Cuisine;
+  type?: RecipeType;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
