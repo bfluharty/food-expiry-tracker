@@ -28,6 +28,7 @@ import {
   nutrientGroups,
   status as trackingStatus,
   BASE_METRICS,
+  baseAverages,
   baseDayTotals,
   baseMetricDefinition,
   baseStatus,
@@ -1408,8 +1409,10 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
     return `<div class="history-dropdown-wrap"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" selected>View history</option><option value="7">View 7-day history</option><option value="30">View 30-day history</option></select></div>`;
   }
   const dates = Array.from({ length: days }, (_, index) => addDays(state.nutritionDate, index - days + 1));
-  const rows = dates.map((date) => state.entries.filter((entry) => entry.date === date && !entry.baseMetric));
+  const dayEntries = dates.map((date) => state.entries.filter((entry) => entry.date === date));
+  const rows = dayEntries.map((entries) => entries.filter((entry) => !entry.baseMetric));
   const summary = averages(rows);
+  const baseSummary = baseAverages(dayEntries);
   const keys = NUTRIENT_REGISTRY.map((entry) => entry.key).filter(tracked);
   const trendKey = state.trendKey && keys.includes(state.trendKey) ? state.trendKey : keys[0];
   const trendEntry = trendKey ? NUTRIENT_REGISTRY.find((entry) => entry.key === trendKey) : undefined;
@@ -1419,7 +1422,27 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
     const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
     return `<option value="${key}" ${key === trendKey ? 'selected' : ''}>${escapeHtml(entry.label)}</option>`;
   }).join('');
-  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${summary.included} of ${summary.total} days logged</p>${keys.map((key) => { const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!; const value = summary.totals[key]; const target = profile.targets[key]; const kind = effectiveClass(profile, key); const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : ''; return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`; }).join('')}${trendKey && trendEntry ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select>${trendChartSvg(dates, values, goal, trendKey, trendEntry.unit)}` : ''}</section>`;
+  const nutrientRows = keys.map((key) => {
+    const entry = NUTRIENT_REGISTRY.find((candidate) => candidate.key === key)!;
+    const value = summary.totals[key];
+    const target = profile.targets[key];
+    const kind = effectiveClass(profile, key);
+    const percent = target !== undefined && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : kind === 'limit' ? 'No limit' : '';
+    return `<div class="nutrition-row"><strong>${entry.label}</strong><span>${value === undefined ? '—' : `${value.toFixed(entry.unit === 'kcal' ? 0 : 1)} ${entry.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`;
+  }).join('');
+  const baseRows = BASE_METRICS.map((metric) => {
+    const kind = effectiveBaseClass(profile, metric.key);
+    if (kind === 'off') return '';
+    const value = baseSummary.totals[metric.key];
+    const target = baseTarget(profile, metric.key);
+    const percent = target !== undefined && target > 0 && value !== undefined ? `${(value / target * 100).toFixed(0)}%` : '';
+    return `<div class="nutrition-row"><strong>${escapeHtml(metric.label)}</strong><span>${value === undefined ? '—' : `${formatBaseAmount(value)} ${metric.unit}`}${percent ? ` · ${percent}` : ''}</span></div>`;
+  }).filter(Boolean).join('');
+  const baseHistory = baseRows ? `<p class="eyebrow history-base-label">Base</p>${baseRows}` : '';
+  const trend = trendKey && trendEntry
+    ? `<label class="field-label" for="history-trend-key">Trend nutrient</label><select id="history-trend-key" class="text-field">${trendOptions}</select>${trendChartSvg(dates, values, goal, trendKey, trendEntry.unit)}`
+    : '';
+  return `<section class="card nutrition-history"><div class="section-title"><div><p class="eyebrow">HISTORY</p><h2>${days}-day averages</h2></div><button class="text-button" data-action="hide-history">Close</button></div><div class="history-dropdown-wrap history-range-open"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" disabled>View history</option><option value="7" ${days === 7 ? 'selected' : ''}>View 7-day history</option><option value="30" ${days === 30 ? 'selected' : ''}>View 30-day history</option></select></div><p class="privacy-note">${baseSummary.included} of ${baseSummary.total} days logged</p>${nutrientRows}${baseHistory}${trend}</section>`;
 }
 
 function renderSettings(lastSync: string | null, stale: boolean): string {

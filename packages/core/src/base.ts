@@ -59,6 +59,18 @@ export function baseDayTotals(entries: readonly LogEntry[]): Partial<Record<Base
   return totals;
 }
 
+export function baseAverages(days: readonly (readonly LogEntry[])[]): { totals: Partial<Record<BaseMetricKey, number>>; included: number; total: number } {
+  const logged = days.filter((entries) => entries.some((entry) => !entry.deletedAt));
+  const sums: Partial<Record<BaseMetricKey, number>> = {};
+  for (const entries of logged) {
+    for (const [key, value] of Object.entries(baseDayTotals(entries)) as [BaseMetricKey, number][]) {
+      sums[key] = (sums[key] ?? 0) + value;
+    }
+  }
+  for (const key of Object.keys(sums) as BaseMetricKey[]) sums[key] = sums[key]! / logged.length;
+  return { totals: sums, included: logged.length, total: days.length };
+}
+
 export function baseStatus(profile: Pick<Profile, 'baseTargets' | 'baseTracking'>, key: BaseMetricKey, consumed: number | undefined): TrackingStatus {
   const kind = effectiveBaseClass(profile, key);
   if (kind === 'off') return 'untracked';

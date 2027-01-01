@@ -422,6 +422,7 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .log-food-row:last-child { border: 1px solid #e3e7e0; }
 .log-food-row:hover { background: #f6f8f4; }
 .nutrition-history { margin-top: 14px; padding: 18px 20px 20px; }
+.nutrition-history .history-base-label { margin: 16px 0 2px; }
 .chip { min-height: 36px; border: 1px solid #dfe5dc; border-radius: 999px; background: #fff; color: #3b574a; padding: 0 12px; font-size: 12px; font-weight: 700; }
 .chip:hover { background: #f1f5ef; }
 .nutrition-trend { display: block; width: 100%; height: auto; aspect-ratio: 640 / 230; margin: 12px 0 4px; padding: 8px; border: 1px solid #edf0ea; border-radius: 10px; background: #fbfcf9; }
