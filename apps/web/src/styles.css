@@ -364,8 +364,9 @@ html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; overscro
 .base-metric-head { display: grid; grid-template-columns: minmax(110px, 1fr) auto auto; align-items: center; gap: 6px 12px; min-height: 34px; }
 .base-metric-head strong { color: #35493d; }
 .base-metric-head span { color: #69786e; text-align: right; white-space: nowrap; }
-.base-add-button { width: 34px; height: 34px; border: 1px solid #dfe5dc; border-radius: 50%; background: #fff; color: #3b574a; font-size: 22px; font-weight: 700; line-height: 1; padding: 0; }
-.base-add-button:hover { background: #f1f5ef; }
+.base-add-button, .meal-add-button { width: 34px; height: 34px; border: 1px solid #dfe5dc; border-radius: 50%; background: #fff; color: #3b574a; font-size: 22px; font-weight: 700; line-height: 1; padding: 0; flex: none; }
+.base-add-button:hover, .meal-add-button:hover { background: #f1f5ef; }
+.meal-group-actions { display: flex; align-items: center; gap: 10px; flex: none; }
 .bar-track i { display: block; height: 100%; border-radius: inherit; background: #94b788; }
 .bar-track.neutral i { background: #aab1ac; }
 .bar-track.met i { background: #78a86f; }

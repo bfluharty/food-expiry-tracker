@@ -216,6 +216,10 @@ document.addEventListener('cancel', (event) => {
   }
 }, true);
 
+document.querySelector<HTMLDialogElement>('#item-dialog')?.addEventListener('close', () => {
+  logDialogMeal = undefined;
+});
+
 document.addEventListener('click', (event) => {
   if (!logFoodSortOpen) return;
   const target = event.target;
@@ -324,6 +328,7 @@ let reloadAfterUpdate = false;
 let editingCatalogFoodId: string | undefined;
 let logDialogContext: { foodId?: string; recipeId?: string; servings: string; date: string; entryId?: string; meal?: LogMeal } | undefined;
 let logDialogTab: 'foods' | 'recipes' = 'foods';
+let logDialogMeal: LogMeal | undefined;
 let logFoodSortKey: NutrientKey | undefined;
 let logFoodSortOpen = false;
 let recipeEditorState: {
@@ -867,11 +872,6 @@ function renderNutrition(): string {
       : '';
     return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger-outline compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
   };
-  const renderBaseEntryRow = (entry: LogEntry): string => {
-    const metric = entry.baseMetric ? baseMetricDefinition(entry.baseMetric) : undefined;
-    if (!metric || entry.baseAmount === undefined) return '';
-    return `<div class="nutrition-row"><div class="nutrition-entry-info"><strong>${escapeHtml(entry.foodName)}</strong><span>${formatBaseAmount(entry.baseAmount)} ${metric.unit}</span></div><div class="row-actions"><button class="text-button" data-action="edit-base-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger-outline compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
-  };
   const macroDefs = ([
     ['calories', 'Calories'],
     ['totalCarbs', 'Carbs'],
@@ -894,10 +894,13 @@ function renderNutrition(): string {
     const copyReasons = [...new Set(mealEntries.map(copyDisabledReasonFor).filter(Boolean))];
     const copyReason = copyReasons.join('; ');
     const canCopyMeal = Boolean(canCopyEntries && meal !== 'uncategorized' && mealEntries.length);
+    const addButton = meal !== 'uncategorized'
+      ? `<button class="meal-add-button" data-action="log-meal" data-id="${meal}" aria-label="Log ${escapeHtml(label)}">+</button>`
+      : '';
     const copyMealButton = canCopyMeal
       ? `<button class="text-button" data-action="copy-meal" data-id="${meal}" aria-label="Copy ${escapeHtml(label)} meal"${copyReason ? ` disabled title="${escapeHtml(copyReason)}"` : ''}>Copy</button>`
       : '';
-    return `<section class="meal-group"><div class="meal-group-header"><div><h3>${escapeHtml(label)}</h3>${showMacros ? `<p class="meal-totals">${mealMacroText(mealEntries)}</p>` : ''}</div>${copyMealButton}</div>${mealEntries.length ? `<div class="meal-entry-list">${mealEntries.map(renderEntryRow).join('')}</div>` : '<p class="empty-note">No entries.</p>'}</section>`;
+    return `<section class="meal-group"><div class="meal-group-header"><div><h3>${escapeHtml(label)}</h3>${showMacros ? `<p class="meal-totals">${mealMacroText(mealEntries)}</p>` : ''}</div><div class="meal-group-actions">${addButton}${copyMealButton}</div></div>${mealEntries.length ? `<div class="meal-entry-list">${mealEntries.map(renderEntryRow).join('')}</div>` : '<p class="empty-note">No entries.</p>'}</section>`;
   };
   const hasUncategorized = entries.some((entry) => entryMeal(entry) === 'uncategorized');
   const mealGroups = [
@@ -905,17 +908,11 @@ function renderNutrition(): string {
     ...(hasUncategorized ? [{ meal: 'uncategorized' as const, label: 'Uncategorized', showMacros: true }] : []),
     { meal: 'supplement' as const, label: LOG_MEAL_LABELS.supplement, showMacros: false }
   ];
-  const baseTotalsText = BASE_METRICS
-    .map((metric) => `${metric.label} ${formatBaseAmount(baseTotals[metric.key] ?? 0)} ${metric.unit}`)
-    .join(' · ');
-  const baseEntriesHtml = baseEntries.length
-    ? `<section class="meal-group"><div class="meal-group-header"><div><h3>Base</h3><p class="meal-totals">${baseTotalsText}</p></div></div><div class="meal-entry-list">${baseEntries.map(renderBaseEntryRow).join('')}</div></section>`
-    : '';
   return `
     <div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>
     ${baseCard}${groups}
     ${!groups && !baseCard ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button secondary" data-action="settings">Open Settings</button></section>' : ''}
-    <section class="card nutrition-entries"><h2>Entries</h2>${baseEntriesHtml}${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : (!baseEntries.length ? '<p class="empty-note">No food logged for this day.</p>' : '')}</section>
+    <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
     ${renderHistory(profile, tracked)}`;
 }
 
@@ -2935,6 +2932,16 @@ document.addEventListener('click', async (event) => {
         throw new Error('Foods appear after you add nutrition to pantry items.');
       }
       logFoodSortKey = undefined;
+      logDialogMeal = undefined;
+      showLogDialog(); return;
+    } else if (action === 'log-meal' && id) {
+      const meal = parseLogMeal(id);
+      if (!meal) return;
+      if (!state.foods.some((food) => !food.deletedAt) && !state.recipes.some((r) => !r.deletedAt)) {
+        throw new Error('Foods appear after you add nutrition to pantry items.');
+      }
+      logDialogMeal = meal;
+      logFoodSortKey = undefined;
       showLogDialog(); return;
     } else if (action === 'log-tab') {
       const kind = button.dataset.tabKind;
@@ -2961,10 +2968,10 @@ document.addEventListener('click', async (event) => {
       return;
     } else if (action === 'log-select-food' && id) {
       const food = state.foods.find((candidate) => candidate.id === id);
-      if (food) showLogEntryDialog(food); return;
+      if (food) showLogEntryDialog(food, undefined, 1, state.nutritionDate, logDialogMeal ?? ''); return;
     } else if (action === 'log-select-recipe' && id) {
       const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
-      if (recipe) showLogRecipeDialog(recipe); return;
+      if (recipe) showLogRecipeDialog(recipe, 1, state.nutritionDate, logDialogMeal ?? ''); return;
     } else if (action === 'add-recipe') {
       recipeEditorState = { name: '', servings: '1', ingredients: [], cuisine: 'Misc', instructions: '', instructionsMode: 'write', returnTo: 'log' };
       showRecipeEditor(); return;
