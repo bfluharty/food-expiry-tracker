@@ -27,6 +27,14 @@ import {
   effectiveClass,
   nutrientGroups,
   status as trackingStatus,
+  BASE_METRICS,
+  baseDayTotals,
+  baseMetricDefinition,
+  baseStatus,
+  baseTarget,
+  effectiveBaseClass,
+  formatBaseAmount,
+  isBaseMetricKey,
   recipePerServing,
   recipeLogTotals,
   parseInstructions,
@@ -86,7 +94,9 @@ import {
   type InstructionBlock,
   type InstructionInline,
   type PlanEntry,
-  type PlanSlot
+  type PlanSlot,
+  type BaseMetricKey,
+  type BaseMetricClass
   , type Profile, type LogEntry, type LogMeal, type CatalogFood
 } from '@food-expiry/core';
 import { DuplicateNaturalKeyError, IndexedDbItemRepository } from './repository.js';
@@ -398,6 +408,7 @@ function entryMeal(entry: LogEntry): LogMeal | 'uncategorized' {
 function entriesForMeal(date: string, meal: LogMeal | 'uncategorized'): LogEntry[] {
   return state.entries.filter((entry) => entry.date === date
     && !entry.deletedAt
+    && !entry.baseMetric
     && entryMeal(entry) === meal);
 }
 
@@ -780,7 +791,9 @@ function renderItems(active: FoodItem[]): string {
 
 function renderNutrition(): string {
   const profile = state.profile!;
-  const entries = state.entries.filter((entry) => entry.date === state.nutritionDate && !entry.deletedAt);
+  const dayEntries = state.entries.filter((entry) => entry.date === state.nutritionDate && !entry.deletedAt);
+  const entries = dayEntries.filter((entry) => !entry.baseMetric);
+  const baseEntries = dayEntries.filter((entry) => entry.baseMetric !== undefined);
   const canCopyEntries = state.nutritionDate !== today();
   const totals = dayTotals(entries);
   const tracked = (key: NutrientKey) => {
@@ -812,6 +825,21 @@ function renderNutrition(): string {
       : '<p class="empty-note">No logged food contributes to this nutrient.</p>';
     return `<div class="nutrition-toggle-wrap" data-action="toggle-nutrient" data-id="${key}" role="button" tabindex="0">${row}<div class="nutrient-dropdown" data-nutrient-dropdown><div class="contributor-row contributor-head"><span>Top contributors</span><button type="button" class="text-button" data-action="toggle-nutrient" data-id="${key}" aria-label="Collapse ${escapeHtml(registry.label)}">×</button></div>${contributors}</div></div>`;
   };
+  const baseTotals = baseDayTotals(baseEntries);
+  const baseRows = BASE_METRICS.map((metric) => {
+    const kind = effectiveBaseClass(profile, metric.key);
+    if (kind === 'off') return '';
+    const consumed = baseTotals[metric.key] ?? 0;
+    const addButton = `<button type="button" class="base-add-button" data-action="log-base" data-id="${metric.key}" aria-label="Log ${escapeHtml(metric.label)}">+</button>`;
+    if (kind === 'monitor') {
+      return `<div class="base-metric"><div class="base-metric-head"><strong>${escapeHtml(metric.label)}</strong><span>${formatBaseAmount(consumed)} ${metric.unit}</span>${addButton}</div><div class="bar-track neutral"><i style="width:100%"></i></div></div>`;
+    }
+    const goal = baseTarget(profile, metric.key) ?? 0;
+    const ratio = goal === 0 ? (consumed > 0 ? 1 : 0) : consumed / goal;
+    const stateName = baseStatus(profile, metric.key, consumed);
+    return `<div class="base-metric"><div class="base-metric-head"><strong>${escapeHtml(metric.label)}</strong><span>${formatBaseAmount(consumed)} / ${formatBaseAmount(goal)} ${metric.unit} · ${(ratio * 100).toFixed(0)}%</span>${addButton}</div><div class="bar-track ${stateName}"><i style="width:${Math.min(100, ratio * 100)}%"></i></div></div>`;
+  }).filter(Boolean).join('');
+  const baseCard = baseRows ? `<section class="card nutrition-group"><h2>Base</h2>${baseRows}</section>` : '';
   const groups = nutrientGroups.map((group) => {
     const keys = group.keys.filter(tracked);
     return keys.length ? `<section class="card nutrition-group"><h2>${group.label}</h2>${keys.map(nutrient).join('')}</section>` : '';
@@ -837,6 +865,11 @@ function renderNutrition(): string {
       ? `<button class="text-button" data-action="copy-log" data-id="${escapeHtml(entry.id)}"${copyDisabledReason ? ` disabled title="${escapeHtml(copyDisabledReason)}"` : ''}>Copy</button>`
       : '';
     return `<div class="nutrition-row"><div class="nutrition-entry-info">${nameButton}<span>${entry.servings} serving${entry.servings === 1 ? '' : 's'}${copyDisabledReason ? ` · <small class="muted">${escapeHtml(copyDisabledReason)}</small>` : ''}</span></div><div class="row-actions">${copyButton}<button class="text-button" data-action="edit-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger-outline compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
+  };
+  const renderBaseEntryRow = (entry: LogEntry): string => {
+    const metric = entry.baseMetric ? baseMetricDefinition(entry.baseMetric) : undefined;
+    if (!metric || entry.baseAmount === undefined) return '';
+    return `<div class="nutrition-row"><div class="nutrition-entry-info"><strong>${escapeHtml(entry.foodName)}</strong><span>${formatBaseAmount(entry.baseAmount)} ${metric.unit}</span></div><div class="row-actions"><button class="text-button" data-action="edit-base-log" data-id="${escapeHtml(entry.id)}">Edit</button><button class="button danger-outline compact-button" data-action="delete-log" data-id="${escapeHtml(entry.id)}">Delete</button></div></div>`;
   };
   const macroDefs = ([
     ['calories', 'Calories'],
@@ -871,10 +904,17 @@ function renderNutrition(): string {
     ...(hasUncategorized ? [{ meal: 'uncategorized' as const, label: 'Uncategorized', showMacros: true }] : []),
     { meal: 'supplement' as const, label: LOG_MEAL_LABELS.supplement, showMacros: false }
   ];
+  const baseTotalsText = BASE_METRICS
+    .map((metric) => `${metric.label} ${formatBaseAmount(baseTotals[metric.key] ?? 0)} ${metric.unit}`)
+    .join(' · ');
+  const baseEntriesHtml = baseEntries.length
+    ? `<section class="meal-group"><div class="meal-group-header"><div><h3>Base</h3><p class="meal-totals">${baseTotalsText}</p></div></div><div class="meal-entry-list">${baseEntries.map(renderBaseEntryRow).join('')}</div></section>`
+    : '';
   return `
     <div class="date-nav"><button data-action="nutrition-prev" aria-label="Previous day">←</button><input id="nutrition-date" type="date" max="${today()}" value="${state.nutritionDate}" /><button data-action="nutrition-today">Today</button><button data-action="nutrition-next" aria-label="Next day" ${state.nutritionDate >= today() ? 'disabled' : ''}>→</button></div>
-    ${!groups ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button secondary" data-action="settings">Open Settings</button></section>' : groups}
-    <section class="card nutrition-entries"><h2>Entries</h2>${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : '<p class="empty-note">No food logged for this day.</p>'}</section>
+    ${baseCard}${groups}
+    ${!groups && !baseCard ? '<section class="card empty-state"><h2>No goals set</h2><p>Set targets or choose nutrients to monitor in Settings.</p><button class="button secondary" data-action="settings">Open Settings</button></section>' : ''}
+    <section class="card nutrition-entries"><h2>Entries</h2>${baseEntriesHtml}${entries.length ? mealGroups.map((group) => renderMealGroup(group.meal, group.label, group.showMacros)).join('') : (!baseEntries.length ? '<p class="empty-note">No food logged for this day.</p>' : '')}</section>
     ${renderHistory(profile, tracked)}`;
 }
 
@@ -1368,7 +1408,7 @@ function renderHistory(profile: Profile, tracked: (key: NutrientKey) => boolean)
     return `<div class="history-dropdown-wrap"><label class="sr-only" for="history-range">History range</label><select id="history-range" class="history-dropdown"><option value="" selected>View history</option><option value="7">View 7-day history</option><option value="30">View 30-day history</option></select></div>`;
   }
   const dates = Array.from({ length: days }, (_, index) => addDays(state.nutritionDate, index - days + 1));
-  const rows = dates.map((date) => state.entries.filter((entry) => entry.date === date));
+  const rows = dates.map((date) => state.entries.filter((entry) => entry.date === date && !entry.baseMetric));
   const summary = averages(rows);
   const keys = NUTRIENT_REGISTRY.map((entry) => entry.key).filter(tracked);
   const trendKey = state.trendKey && keys.includes(state.trendKey) ? state.trendKey : keys[0];
@@ -1986,6 +2026,10 @@ function goalMode(profile: Profile | undefined, key: NutrientKey): GoalMode {
   return 'off';
 }
 
+function baseGoalMode(profile: Profile | undefined, key: BaseMetricKey): BaseMetricClass {
+  return profile?.baseTracking?.[key] ?? 'target';
+}
+
 function showGoalsDialog(profile?: Profile): void {
   const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
   if (!dialog) return;
@@ -1994,7 +2038,11 @@ function showGoalsDialog(profile?: Profile): void {
     const mode = goalMode(profile, key);
     return `<div class="nutrition-row nutrition-mode-row"><span><strong>${entry.label}</strong><small>${entry.unit}</small></span><select class="text-field nutrition-mode-select" name="mode-${key}" aria-label="${escapeHtml(entry.label)} tracking mode">${GOAL_MODES.map((option) => `<option value="${option}" ${option === mode ? 'selected' : ''}>${GOAL_MODE_LABELS[option]}</option>`).join('')}</select><input class="text-field nutrition-mode-value" type="number" min="0" max="1000000" step="any" name="target-${key}" value="${profile?.targets[key] ?? ''}" placeholder="Goal" aria-label="${escapeHtml(entry.label)} goal" /></div>`;
   };
-  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Tracking goals' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Pick how each nutrient is tracked. Target and Limit need a daily goal; Monitor shows amounts only; Off hides the nutrient.</p><button type="button" class="text-button" data-action="fill-dv">Fill goals from FDA daily values</button>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
+  const baseRow = (metric: (typeof BASE_METRICS)[number]): string => {
+    const mode = baseGoalMode(profile, metric.key);
+    return `<div class="nutrition-row nutrition-mode-row"><span><strong>${metric.label}</strong><small>${metric.unit}</small></span><select class="text-field nutrition-mode-select" name="mode-${metric.key}" aria-label="${escapeHtml(metric.label)} tracking mode">${GOAL_MODES.map((option) => `<option value="${option}" ${option === mode ? 'selected' : ''}>${GOAL_MODE_LABELS[option]}</option>`).join('')}</select><input class="text-field nutrition-mode-value" type="number" min="0" max="1000000" step="any" name="target-${metric.key}" value="${profile?.baseTargets?.[metric.key] ?? metric.defaultTarget}" placeholder="Goal" aria-label="${escapeHtml(metric.label)} goal" /></div>`;
+  };
+  dialog.innerHTML = `<form id="goals-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${profile ? 'EDIT PROFILE' : 'CREATE PROFILE'}</p><h2>${profile ? 'Tracking goals' : 'Who is using Pantry?'}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><label class="field-label">Name<input class="text-field" name="profile-name" maxlength="60" value="${escapeHtml(profile?.name ?? '')}" required /></label><p class="settings-copy">Pick how each nutrient is tracked. Target and Limit need a daily goal; Monitor shows amounts only; Off hides the nutrient.</p><button type="button" class="text-button" data-action="fill-dv">Fill goals from FDA daily values</button>${nutrientGroups.map((group) => `<section class="nutrition-group"><h3>${group.label}</h3>${group.keys.map(row).join('')}</section>`).join('')}<section class="nutrition-group"><h3>Base</h3>${BASE_METRICS.map(baseRow).join('')}</section><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button class="button primary" type="submit">Save profile</button></div></form>`;
   openDialog(dialog);
 }
 
@@ -2138,6 +2186,66 @@ function showLogEntryDialog(food?: CatalogFood, entry?: LogEntry, servings: numb
     : `<button type="button" class="text-button view-nutrition-link" data-action="view-log-nutrition" data-id="${escapeHtml(entry?.foodId ?? food?.id ?? '')}">View nutrition</button>`;
   dialog.innerHTML = `<form id="${entry ? 'edit-log-form' : 'log-food-form'}" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${entry ? 'EDIT ENTRY' : 'LOG FOOD'}</p><h2>${escapeHtml(name)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div>${servingText ? `<p class="settings-copy">Serving: ${escapeHtml(servingText)}</p>` : ''}<label class="field-label" for="log-servings">Servings</label><input id="log-servings" class="text-field" type="number" min="0.01" max="100" step="0.00001" value="${servings}" required /><div class="sync-buttons"><button type="button" class="chip" data-servings="0.5">1/2</button><button type="button" class="chip" data-servings="1">1</button><button type="button" class="chip" data-servings="1.5">1 1/2</button><button type="button" class="chip" data-servings="2">2</button></div>${logMealSelectHtml(selectedMeal, mealMode)}<label class="field-label" for="log-date">Date</label><input id="log-date" class="text-field" type="date" max="${today()}" value="${date}" ${entry ? 'disabled' : ''}/>${viewLink}<input type="hidden" id="log-entry-id" value="${entry?.id ?? ''}" /><input type="hidden" id="log-food-id" value="${entry?.foodId ?? food?.id ?? ''}" /><input type="hidden" id="log-recipe-id" value="${entry?.recipeId ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${entry ? 'Save servings' : 'Log'}</button></div></form>`;
   openDialog(dialog);
+}
+
+function showBaseLogDialog(metricKey: BaseMetricKey, entry?: LogEntry): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#item-dialog');
+  const metric = isBaseMetricKey(metricKey) ? baseMetricDefinition(metricKey) : undefined;
+  if (!dialog || !metric) return;
+  const isEdit = Boolean(entry);
+  const quickButtons = metric.quickOptions
+    .map((option) => `<button type="button" class="chip" data-action="base-quick-amount" data-id="${metric.key}" data-amount="${option.amount}">${escapeHtml(option.label)} (${formatBaseAmount(option.amount)} ${metric.unit})</button>`)
+    .join('');
+  dialog.innerHTML = `<form id="base-log-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${isEdit ? 'EDIT BASE LOG' : 'LOG BASE'}</p><h2>${escapeHtml(metric.label)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><p class="settings-copy">${isEdit ? `Amount for ${escapeHtml(entry!.date)}` : `Logging for ${escapeHtml(state.nutritionDate)}`}</p><label class="field-label" for="base-amount">Amount (${metric.unit})</label><input id="base-amount" class="text-field" type="number" min="0.01" max="${metric.maxAmount}" step="0.01" value="${entry?.baseAmount ?? ''}" placeholder="Custom ${metric.unit}" required /><div class="sync-buttons">${quickButtons}</div><input type="hidden" id="base-metric" value="${metric.key}" /><input type="hidden" id="base-entry-id" value="${entry?.id ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${isEdit ? 'Save' : 'Log'}</button></div></form>`;
+  openDialog(dialog);
+  dialog.querySelector<HTMLInputElement>('#base-amount')?.focus();
+}
+
+async function saveBaseLog(metricKey: BaseMetricKey, amount: number, entryId?: string): Promise<void> {
+  if (!state.profile) throw new Error('Choose a profile before logging.');
+  const metric = isBaseMetricKey(metricKey) ? baseMetricDefinition(metricKey) : undefined;
+  if (!metric) throw new Error('Unknown base metric.');
+  if (!Number.isFinite(amount) || amount <= 0 || amount > metric.maxAmount || Number(amount.toFixed(2)) !== amount) {
+    throw new Error(`${metric.label} must be greater than 0, at most ${formatBaseAmount(metric.maxAmount)} ${metric.unit}, with at most two decimals.`);
+  }
+  setBusy('Saving…');
+  try {
+    const now = new Date().toISOString();
+    if (entryId) {
+      const entry = state.entries.find((candidate) => candidate.id === entryId);
+      if (!entry || entry.deletedAt || entry.baseMetric !== metric.key) throw new Error('The base log entry is no longer available.');
+      await repository.saveLogEntry({ ...entry, baseAmount: amount, updatedAt: now });
+      await reload();
+      scheduleSync();
+      state.notice = `${metric.label} log updated.`;
+      document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+      syncAppNotice();
+      return;
+    }
+    const date = state.nutritionDate;
+    if (!isValidIsoDate(date) || date > today()) throw new Error('Choose a valid past or present date.');
+    const dayEntries = await repository.listLogEntries(state.profile.id, date);
+    if (dayEntries.filter((entry) => !entry.deletedAt).length >= 100) throw new Error('A day can contain at most 100 entries.');
+    await repository.saveLogEntry({
+      id: crypto.randomUUID(),
+      profileId: state.profile.id,
+      date,
+      foodName: metric.label,
+      servings: 1,
+      totals: {},
+      baseMetric: metric.key,
+      baseAmount: amount,
+      loggedAt: now,
+      updatedAt: now
+    });
+    await reload();
+    scheduleSync();
+    state.notice = `Logged ${formatBaseAmount(amount)} ${metric.unit} of ${metric.label.toLowerCase()}.`;
+    document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
+    syncAppNotice();
+  } finally {
+    setBusy();
+  }
 }
 
 function showLogRecipeDialog(recipe: Recipe, servings: number | string = 1, date = state.nutritionDate, meal: LogMeal | '' = ''): void {
@@ -3164,9 +3272,19 @@ document.addEventListener('click', async (event) => {
         }
       }
       return;
+    } else if (action === 'log-base' && id && isBaseMetricKey(id)) {
+      showBaseLogDialog(id); return;
+    } else if (action === 'base-quick-amount' && id && isBaseMetricKey(id)) {
+      const amount = Number(button.dataset.amount);
+      const entryId = document.querySelector<HTMLInputElement>('#base-entry-id')?.value || undefined;
+      await saveBaseLog(id, amount, entryId); return;
+    } else if (action === 'edit-base-log' && id) {
+      const entry = state.entries.find((candidate) => candidate.id === id);
+      if (entry?.baseMetric) showBaseLogDialog(entry.baseMetric, entry); return;
     } else if (action === 'edit-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id);
-      if (entry) showLogEntryDialog(undefined, entry); return;
+      if (entry?.baseMetric) showBaseLogDialog(entry.baseMetric, entry);
+      else if (entry) showLogEntryDialog(undefined, entry); return;
     } else if (action === 'copy-log' && id) {
       const entry = state.entries.find((candidate) => candidate.id === id);
       if (!entry || entry.deletedAt || entry.date !== state.nutritionDate) {
@@ -3787,6 +3905,22 @@ document.addEventListener('submit', async (event) => {
     }
     return;
   }
+  if (event.target instanceof HTMLFormElement && event.target.id === 'base-log-form') {
+    event.preventDefault();
+    try {
+      const form = event.target;
+      const metricKey = (form.querySelector('#base-metric') as HTMLInputElement)?.value;
+      const entryId = (form.querySelector('#base-entry-id') as HTMLInputElement)?.value || undefined;
+      const amount = Number((form.querySelector('#base-amount') as HTMLInputElement)?.value);
+      if (!isBaseMetricKey(metricKey)) throw new Error('Unknown base metric.');
+      await saveBaseLog(metricKey, amount, entryId);
+    } catch (error) {
+      showError(error);
+    } finally {
+      setBusy();
+    }
+    return;
+  }
   if (event.target instanceof HTMLFormElement && (event.target.id === 'log-food-form' || event.target.id === 'edit-log-form' || event.target.id === 'log-recipe-form')) {
     event.preventDefault();
     try {
@@ -3971,9 +4105,23 @@ document.addEventListener('submit', async (event) => {
         targets[entry.key] = value;
         if (fallback !== mode) tracking[entry.key] = mode;
       }
+      const baseTargets: NonNullable<Profile['baseTargets']> = {};
+      const baseTracking: NonNullable<Profile['baseTracking']> = {};
+      for (const metric of BASE_METRICS) {
+        const mode = ((form.elements.namedItem(`mode-${metric.key}`) as HTMLSelectElement | null)?.value ?? 'target') as BaseMetricClass;
+        baseTracking[metric.key] = mode;
+        if (mode !== 'target' && mode !== 'limit') continue;
+        const raw = (form.elements.namedItem(`target-${metric.key}`) as HTMLInputElement | null)?.value.trim() ?? '';
+        if (!raw) throw new Error(`${metric.label} needs a goal value, or choose Off.`);
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0 || value > 1_000_000) throw new Error(`${metric.label} must be between 0 and 1,000,000.`);
+        baseTargets[metric.key] = value;
+      }
       const now = new Date().toISOString();
       const goalOverrides = Object.keys(tracking).length ? tracking : undefined;
-      const profile: Profile = existing ? { ...existing, name, targets, monitored, tracking: goalOverrides, updatedAt: now } : { id: crypto.randomUUID(), name, targets, monitored, tracking: goalOverrides, createdAt: now, updatedAt: now };
+      const baseTargetOverrides = Object.keys(baseTargets).length ? baseTargets : undefined;
+      const baseTrackingOverrides = Object.keys(baseTracking).length ? baseTracking : undefined;
+      const profile: Profile = existing ? { ...existing, name, targets, monitored, tracking: goalOverrides, baseTargets: baseTargetOverrides, baseTracking: baseTrackingOverrides, updatedAt: now } : { id: crypto.randomUUID(), name, targets, monitored, tracking: goalOverrides, baseTargets: baseTargetOverrides, baseTracking: baseTrackingOverrides, createdAt: now, updatedAt: now };
       await repository.saveProfile(profile); localStorage.setItem('currentProfileId', profile.id); state.profile = profile;
       state.notice = 'Profile saved.';
       document.querySelector<HTMLDialogElement>('#item-dialog')?.close(); await reload(); scheduleSync();

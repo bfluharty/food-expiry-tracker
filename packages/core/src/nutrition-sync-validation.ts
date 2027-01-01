@@ -3,6 +3,7 @@ import { canonicalBarcode } from './barcode.js';
 import { foodIdForKey } from './catalog.js';
 import { NUTRIENT_KEYS } from './nutrients.js';
 import { CUISINES, LOG_MEALS, PLAN_SLOTS, RECIPE_TYPES, type CatalogFood, type Cuisine, type LogEntry, type LogMeal, type NutritionSyncRequest, type PlanEntry, type PlanEntryKind, type PlanSlot, type Profile, type Recipe, type RecipeType } from './types.js';
+import { BASE_METRIC_KEYS, baseMetricDefinition, isBaseMetricKey } from './base.js';
 import { instructionsError } from './instructions.js';
 import { nutritionValidationError } from './nutrition-validation.js';
 
@@ -10,6 +11,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const validId = (value: unknown) => typeof value === 'string' && uuid.test(value);
 const validNumbers = (value: unknown): value is Record<string, number> => typeof value === 'object' && value !== null && Object.entries(value).every(([key, number]) => NUTRIENT_KEYS.includes(key as typeof NUTRIENT_KEYS[number]) && typeof number === 'number' && Number.isFinite(number) && number >= 0);
+const validBaseNumbers = (value: unknown): value is Record<string, number> => typeof value === 'object' && value !== null && Object.entries(value).every(([key, number]) => BASE_METRIC_KEYS.includes(key as (typeof BASE_METRIC_KEYS)[number]) && typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 1_000_000);
 const sizeOk = (value: unknown) => JSON.stringify(value).length <= 4096;
 const recipeSizeOk = (value: unknown) => JSON.stringify(value).length <= 16384;
 
@@ -23,6 +25,11 @@ function profileError(value: unknown): string | undefined {
   if (profile.tracking !== undefined) {
     if (typeof profile.tracking !== 'object' || profile.tracking === null || Array.isArray(profile.tracking)) return 'has invalid tracking';
     if (Object.entries(profile.tracking).some(([key, value]) => !NUTRIENT_KEYS.includes(key as (typeof NUTRIENT_KEYS)[number]) || !['target', 'limit', 'monitor'].includes(value as string))) return 'has invalid tracking';
+  }
+  if (profile.baseTargets !== undefined && !validBaseNumbers(profile.baseTargets)) return 'has invalid base targets';
+  if (profile.baseTracking !== undefined) {
+    if (typeof profile.baseTracking !== 'object' || profile.baseTracking === null || Array.isArray(profile.baseTracking)) return 'has invalid base tracking';
+    if (Object.entries(profile.baseTracking).some(([key, value]) => !BASE_METRIC_KEYS.includes(key as (typeof BASE_METRIC_KEYS)[number]) || !['off', 'target', 'limit', 'monitor'].includes(value as string))) return 'has invalid base tracking';
   }
   if (!timestamp(profile.createdAt) || !timestamp(profile.updatedAt) || (profile.archivedAt && !timestamp(profile.archivedAt)) || (profile.deletedAt && !timestamp(profile.deletedAt))) return 'has invalid timestamps';
   return sizeOk(profile) ? undefined : 'exceeds 4 KB';
@@ -45,12 +52,21 @@ function foodError(value: unknown): string | undefined {
 function logError(value: unknown): string | undefined {
   const log = value as LogEntry;
   if (!value || typeof value !== 'object' || !validId(log.id) || !validId(log.profileId)) return 'must have UUID ids';
-  // Exactly one of foodId or recipeId must be present
+  // Exactly one of foodId, recipeId, or baseMetric must be present.
   const hasFoodId = log.foodId !== undefined;
   const hasRecipeId = log.recipeId !== undefined;
-  if (hasFoodId === hasRecipeId) return 'must have exactly one of foodId or recipeId';
+  const hasBaseMetric = log.baseMetric !== undefined;
+  if (Number([hasFoodId, hasRecipeId, hasBaseMetric].filter(Boolean).length) !== 1) return 'must have exactly one of foodId, recipeId, or baseMetric';
   if (hasFoodId && !validId(log.foodId)) return 'must have UUID ids';
   if (hasRecipeId && !validId(log.recipeId)) return 'must have UUID ids';
+  if (hasBaseMetric) {
+    if (!isBaseMetricKey(log.baseMetric)) return 'has invalid baseMetric';
+    const maxAmount = baseMetricDefinition(log.baseMetric).maxAmount;
+    if (typeof log.baseAmount !== 'number' || !Number.isFinite(log.baseAmount) || log.baseAmount <= 0 || log.baseAmount > maxAmount || Number(log.baseAmount.toFixed(2)) !== log.baseAmount) return 'has invalid baseAmount';
+    if (log.totals && typeof log.totals === 'object' && Object.keys(log.totals).length > 0) return 'base logs cannot have nutrient totals';
+  } else if (log.baseAmount !== undefined) {
+    return 'has invalid baseAmount';
+  }
   if (typeof log.foodName !== 'string' || !log.foodName.trim() || log.foodName.length > 120) return 'has invalid food name';
   if (log.meal !== undefined && !LOG_MEALS.includes(log.meal as LogMeal)) return 'has invalid meal';
   if (typeof log.date !== 'string' || !isValidIsoDate(log.date) || log.date > todayInTimezone()) return 'has invalid date';

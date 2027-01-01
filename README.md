@@ -20,6 +20,7 @@ Food Expiry Tracker is an offline-first pantry PWA backed by AWS DynamoDB and a 
 - Store per-serving nutrition on pantry items and report macro/micronutrient inventory totals.
 - Edit nutrition manually, track incomplete/pending items, and reuse corrected products across devices.
 - Track named household profiles, nutrient goals, daily food logs, and 7/30-day nutrition history.
+- Track daily water and creatine intake in a Base section with per-profile targets and quick logging.
 - Keep a household-wide catalog of pantry foods with nutrition independently of pantry quantities.
 - Create household-wide recipes from catalog foods and log recipe servings in one step.
 - Browse recipes on a dedicated Recipes tab with search, cuisine/type filters, sorting, and a detail page showing ingredients, instructions, and per-serving nutrition.
@@ -86,7 +87,7 @@ packages/core/src/
 
 apps/web/
   src/main.ts          PWA UI, interactions, local state, and sync orchestration
-  src/repository.ts    IndexedDB v4 schema, pantry CRUD, nutrition stores, and migration
+  src/repository.ts    IndexedDB v6 schema, pantry CRUD, nutrition stores, and migration
   src/resolver.ts      Existing-item/cache/Lambda barcode resolution
   src/scanner.ts       Lazy native/ZXing camera, photo, and manual scanner
   src/nutrition-ocr.ts Lazy Tesseract.js OCR and nutrition-label value parsing
@@ -160,7 +161,7 @@ TypeScript is strict and targets ES2022 with NodeNext module resolution.
 
 ## PWA behavior
 
-The app uses IndexedDB database `food-expiry`, database version 5. It stores pantry `items` and `products` plus nutrition `profiles`, `foods`, `recipes`, and `logEntries`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Nutrition profiles, recipes, and log entries use UUID IDs; catalog foods use deterministic barcode or name/category IDs.
+The app uses IndexedDB database `food-expiry`, database version 6. It stores pantry `items` and `products` plus nutrition `profiles`, `foods`, `recipes`, `logEntries`, and `planEntries`. The `items` natural-key index is `(trimmed lower-case name) | (lower-case category) | expirationDate`; it is used to detect duplicates and imports. The `barcode` index is non-unique and supports existing-item and barcode-duplicate resolution. The `products` store is keyed by canonical barcode and caches names/category hints/nutrition locally. Nutrition profiles, recipes, and log entries use UUID IDs; catalog foods use deterministic barcode or name/category IDs.
 
 Local writes:
 

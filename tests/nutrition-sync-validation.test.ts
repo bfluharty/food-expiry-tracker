@@ -65,4 +65,22 @@ describe('nutrition sync validation', () => {
     const barcodeKey = catalogIdKeyFor({ name: 'Oats', category: 'Grain', barcode: '0036000291452' })!;
     expect(check({ ...food, id: foodIdForKey(barcodeKey), idKey: barcodeKey, barcode: '0036000291452' })).toBeUndefined();
   });
+
+  it('accepts base metric logs and profile base settings', () => {
+    const baseLog = { id, profileId: id, date: '2020-01-01', foodName: 'Water', servings: 1, totals: {}, baseMetric: 'waterOz', baseAmount: 12, loggedAt: now, updatedAt: now };
+    const checkLog = (record: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [], foods: [], logs: [record] } });
+    expect(checkLog(baseLog)).toBeUndefined();
+    expect(checkLog({ ...baseLog, foodId: id })).toMatch(/exactly one/i);
+    expect(checkLog({ ...baseLog, baseAmount: 0 })).toMatch(/baseAmount/i);
+    expect(checkLog({ ...baseLog, baseAmount: 1001 })).toMatch(/baseAmount/i);
+    expect(checkLog({ ...baseLog, baseMetric: 'creatineG', baseAmount: 101 })).toMatch(/baseAmount/i);
+    expect(checkLog({ ...baseLog, totals: { calories: 1 } })).toMatch(/nutrient totals/i);
+    expect(checkLog({ ...baseLog, baseMetric: 'notBase' })).toMatch(/baseMetric/i);
+
+    const profile = { id, name: 'Alex', targets: {}, monitored: [], baseTargets: { waterOz: 80, creatineG: 5 }, baseTracking: { waterOz: 'target', creatineG: 'monitor' }, createdAt: now, updatedAt: now };
+    const checkProfile = (record: unknown) => nutritionSyncRequestError({ cursors: {}, pullLogsFor: [], changes: { profiles: [record], foods: [], logs: [] } });
+    expect(checkProfile(profile)).toBeUndefined();
+    expect(checkProfile({ ...profile, baseTargets: { waterOz: -1 } })).toMatch(/base targets/i);
+    expect(checkProfile({ ...profile, baseTracking: { waterOz: 'bad' } })).toMatch(/base tracking/i);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averages, catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, catalogIdKeyFor, dataCoverage, dayTotals, effectiveClass, foodIdFor, foodIdForKey, scaleEntryTotals, status } from '../packages/core/src/index.js';
+import { averages, baseDayTotals, baseStatus, baseTarget, catalogFoodFromItem, catalogFoodIdKey, catalogFoodShouldUpsert, catalogIdKeyFor, dataCoverage, dayTotals, effectiveClass, foodIdFor, foodIdForKey, formatBaseAmount, scaleEntryTotals, status } from '../packages/core/src/index.js';
 import type { FoodItem, LogEntry, Profile } from '../packages/core/src/types.js';
 
 const profile: Profile = { id: crypto.randomUUID(), name: 'Alex', targets: { calories: 2000, sodium: 2300 }, monitored: ['caffeine'], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
@@ -95,5 +95,23 @@ describe('nutrition tracking core', () => {
   it('averages only days that contain entries', () => {
     const result = averages([[entry], [], [{ ...entry, totals: { calories: 300 } }]]);
     expect(result).toEqual({ totals: { calories: 200, sodium: 50 }, included: 2, total: 3 });
+  });
+
+  it('totals base logs and applies base targets and modes', () => {
+    const waterLog: LogEntry = {
+      id: crypto.randomUUID(), profileId: profile.id, date: '2026-01-01', foodName: 'Water', servings: 1,
+      totals: {}, baseMetric: 'waterOz', baseAmount: 12, loggedAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z'
+    };
+    expect(baseDayTotals([waterLog, { ...waterLog, id: crypto.randomUUID(), baseAmount: 8, deletedAt: '2026-01-01T01:00:00.000Z' }])).toEqual({ waterOz: 12 });
+    expect(baseTarget(profile, 'waterOz')).toBe(80);
+    expect(baseTarget(profile, 'creatineG')).toBe(5);
+    expect(baseStatus(profile, 'waterOz', 79)).toBe('in_progress');
+    expect(baseStatus(profile, 'waterOz', 80)).toBe('met');
+    expect(baseStatus({ ...profile, baseTracking: { waterOz: 'limit' }, baseTargets: { waterOz: 100 } }, 'waterOz', 81)).toBe('near');
+    expect(baseStatus({ ...profile, baseTracking: { waterOz: 'monitor' } }, 'waterOz', 500)).toBe('neutral');
+    expect(baseStatus({ ...profile, baseTracking: { waterOz: 'off' } }, 'waterOz', 500)).toBe('untracked');
+    expect(formatBaseAmount(80)).toBe('80');
+    expect(formatBaseAmount(12.34)).toBe('12.34');
+    expect(formatBaseAmount(0.1 + 0.2)).toBe('0.3');
   });
 });

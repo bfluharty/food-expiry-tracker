@@ -112,12 +112,31 @@ export interface CatalogFood {
   syncPending?: boolean;
 }
 
+export type BaseMetricKey = 'waterOz' | 'creatineG';
+export type BaseMetricClass = 'off' | 'target' | 'limit' | 'monitor';
+
+export interface BaseMetricQuickOption {
+  label: string;
+  amount: number;
+}
+
+export interface BaseMetricDefinition {
+  key: BaseMetricKey;
+  label: string;
+  unit: 'oz' | 'g';
+  defaultTarget: number;
+  maxAmount: number;
+  quickOptions: readonly BaseMetricQuickOption[];
+}
+
 export interface Profile {
   id: string;
   name: string;
   targets: Partial<Record<NutrientKey, number>>;
   monitored: NutrientKey[];
   tracking?: Partial<Record<NutrientKey, NutrientClass>>;
+  baseTargets?: Partial<Record<BaseMetricKey, number>>;
+  baseTracking?: Partial<Record<BaseMetricKey, BaseMetricClass>>;
   archivedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -147,6 +166,8 @@ export interface LogEntry {
   meal?: LogMeal;
   totals: Partial<Record<NutrientKey, number>>;
   partial?: NutrientKey[];
+  baseMetric?: BaseMetricKey;
+  baseAmount?: number;
   loggedAt: string;
   updatedAt: string;
   deletedAt?: string;
