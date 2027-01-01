@@ -2217,7 +2217,7 @@ function showBaseLogDialog(metricKey: BaseMetricKey, entry?: LogEntry): void {
   if (!dialog || !metric) return;
   const isEdit = Boolean(entry);
   const quickButtons = metric.quickOptions
-    .map((option) => `<button type="button" class="chip" data-action="base-quick-amount" data-id="${metric.key}" data-amount="${option.amount}">${escapeHtml(option.label)} (${formatBaseAmount(option.amount)} ${metric.unit})</button>`)
+    .map((option) => `<button type="button" class="chip" data-action="base-quick-amount" data-id="${metric.key}" data-amount="${option.amount}">${escapeHtml(option.label)}</button>`)
     .join('');
   dialog.innerHTML = `<form id="base-log-form" class="nutrition-detail-dialog"><div class="dialog-heading"><div><p class="eyebrow">${isEdit ? 'EDIT BASE LOG' : 'LOG BASE'}</p><h2>${escapeHtml(metric.label)}</h2></div><button type="button" class="close-button" data-action="close-dialog">×</button></div><p class="settings-copy">${isEdit ? `Amount for ${escapeHtml(entry!.date)}` : `Logging for ${escapeHtml(state.nutritionDate)}`}</p><label class="field-label" for="base-amount">Amount (${metric.unit})</label><input id="base-amount" class="text-field" type="number" min="0.01" max="${metric.maxAmount}" step="0.01" value="${entry?.baseAmount ?? ''}" placeholder="Custom ${metric.unit}" required /><div class="sync-buttons">${quickButtons}</div><input type="hidden" id="base-metric" value="${metric.key}" /><input type="hidden" id="base-entry-id" value="${entry?.id ?? ''}" /><div class="dialog-actions"><button type="button" class="button secondary" data-action="close-dialog">Cancel</button><button type="submit" class="button primary">${isEdit ? 'Save' : 'Log'}</button></div></form>`;
   openDialog(dialog);

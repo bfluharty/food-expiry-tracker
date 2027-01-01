@@ -9,6 +9,7 @@ export const BASE_METRICS: readonly BaseMetricDefinition[] = [
     defaultTarget: 80,
     maxAmount: 1000,
     quickOptions: [
+      { label: 'Cup (8 oz)', amount: 8 },
       { label: 'Glass (12 oz)', amount: 12 },
       { label: 'Water bottle (25 oz)', amount: 25 }
     ]
