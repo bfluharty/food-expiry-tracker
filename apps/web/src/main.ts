@@ -340,7 +340,7 @@ let recipeEditorState: {
   type?: RecipeType;
   instructions: string;
   instructionsMode: 'write' | 'preview';
-  returnTo?: 'log' | 'recipes' | { kind: 'detail'; recipeId: string; entryId?: string } | { kind: 'page'; recipeId: string };
+  returnTo?: 'log' | 'recipes' | { kind: 'detail'; recipeId: string; entryId?: string } | { kind: 'page'; recipeId: string } | { kind: 'copy'; recipeId: string };
 } | undefined;
 const recipeFilters = {
   search: '',
@@ -1056,6 +1056,7 @@ function renderRecipeDetailPage(recipeId: string): string {
     ${recipe.instructions?.trim() ? `<section class="recipe-detail-section"><p class="eyebrow">INSTRUCTIONS</p><div id="recipe-instructions-body" class="recipe-instructions rendered-instructions"></div></section>` : ''}
     <div class="dialog-actions recipe-detail-actions">
       <button type="button" class="button secondary" data-action="recipe-back">← Back to recipes</button>
+      <button type="button" class="button secondary" data-action="duplicate-recipe-page" data-id="${escapeHtml(recipe.id)}">Duplicate</button>
       <button type="button" class="button secondary" data-action="edit-recipe-page" data-id="${escapeHtml(recipe.id)}">Edit</button>
       <button type="button" class="button danger" data-action="delete-recipe-page" data-id="${escapeHtml(recipe.id)}">Delete</button>
       <button type="button" class="button primary" data-action="add-recipe-to-plan" data-id="${escapeHtml(recipe.id)}">Add to plan</button>
@@ -3024,6 +3025,22 @@ document.addEventListener('click', async (event) => {
         returnTo: { kind: 'page', recipeId: recipe.id }
       };
       showRecipeEditor(); return;
+    } else if (action === 'duplicate-recipe-page' && id) {
+      const recipe = state.recipes.find((candidate) => candidate.id === id && !candidate.deletedAt);
+      if (!recipe) throw new Error('This recipe no longer exists.');
+      state.recipeDetailId = recipe.id;
+      const copyName = `${recipe.name} - Copy`;
+      recipeEditorState = {
+        name: copyName.length <= 80 ? copyName : `${recipe.name.slice(0, 73)} - Copy`,
+        servings: String(recipe.servings),
+        ingredients: recipe.ingredients.map((ing) => ({ ...ing })),
+        cuisine: recipe.cuisine ?? 'Misc',
+        ...(recipe.type ? { type: recipe.type } : {}),
+        instructions: recipe.instructions ?? '',
+        instructionsMode: 'write',
+        returnTo: { kind: 'copy', recipeId: recipe.id }
+      };
+      showRecipeEditor(); return;
     } else if (action === 'open-recipe' && id) {
       state.recipeDetailId = id;
       render(); return;
@@ -3280,7 +3297,7 @@ document.addEventListener('click', async (event) => {
       recipeNewFoodReturn = false;
       if (returnTo === 'log') showLogDialog();
       else if (returnTo === 'recipes') document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
-      else if (returnTo && typeof returnTo === 'object' && returnTo.kind === 'page') {
+      else if (returnTo && typeof returnTo === 'object' && (returnTo.kind === 'page' || returnTo.kind === 'copy')) {
         state.recipeDetailId = returnTo.recipeId;
         render();
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
@@ -4083,7 +4100,7 @@ document.addEventListener('submit', async (event) => {
         updatedAt: now
       };
       const returnTo = recipeEditorState.returnTo;
-      if (returnTo && typeof returnTo === 'object' && returnTo.kind === 'page') {
+      if (returnTo && typeof returnTo === 'object' && (returnTo.kind === 'page' || returnTo.kind === 'copy')) {
         state.recipeDetailId = recipe.id;
       }
       await repository.saveRecipe(recipe);
@@ -4097,7 +4114,7 @@ document.addEventListener('submit', async (event) => {
         showLogDialog(search);
       } else if (returnTo === 'recipes') {
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
-      } else if (returnTo && typeof returnTo === 'object' && returnTo.kind === 'page') {
+      } else if (returnTo && typeof returnTo === 'object' && (returnTo.kind === 'page' || returnTo.kind === 'copy')) {
         document.querySelector<HTMLDialogElement>('#item-dialog')?.close();
       } else if (returnTo && typeof returnTo === 'object') {
         showRecipeDetailDialog(recipe.id, returnTo.entryId);
