@@ -56,8 +56,8 @@ export function formatPlanMonthLabel(monthStart: string): string {
 
 export const PLAN_SLOT_SUGGESTED_TYPES: Record<PlanSlot, readonly RecipeType[]> = {
   breakfast: ['Breakfast', 'Drink'],
-  lunch: ['Entree', 'Side', 'Drink'],
-  dinner: ['Entree', 'Side', 'Dessert', 'Drink'],
+  lunch: ['Entree', 'Side', 'Sauce/Condiment', 'Drink'],
+  dinner: ['Entree', 'Side', 'Sauce/Condiment', 'Dessert', 'Drink'],
   snack: ['Snack', 'Dessert', 'Drink']
 };
 
